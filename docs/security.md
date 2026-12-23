@@ -1,46 +1,46 @@
 # Security
 
 How TerminalChat protects your messages and your password, in plain language. This
-is a **concepts** document — no commands. The exact algorithms live in the code
+is a **concepts** document - no commands. The exact algorithms live in the code
 comments (`desktop/src-tauri/src/crypto.rs` and the matching `mobile/src/core/
 crypto.ts`), which are byte-for-byte compatible so a message sealed on one client
 opens on the other.
 
 ## The three protections at a glance
 
-1. **End-to-end encryption** — only the two people can read messages.
-2. **Password hashing** — your password is never stored as plain text.
-3. **Encrypted local storage** — even the copy on your own disk is scrambled.
+1. **End-to-end encryption** - only the two people can read messages.
+2. **Password hashing** - your password is never stored as plain text.
+3. **Encrypted local storage** - even the copy on your own disk is scrambled.
 
 ## 1. End-to-end encryption (messages in transit)
 
 - Each **user** (not each device) has a permanent **X25519 key pair**: a public
   key everyone can know, and a private key kept secret. The two public keys are
   shared **in advance** inside the config, so the two users already trust each
-  other — there is no risk of trusting a stranger on first contact.
+  other - there is no risk of trusting a stranger on first contact.
 - When you log in, the app combines your private key and the other person's public
   key to compute **one shared conversation key** (X25519 key agreement, then
   HKDF-SHA256). Both sides independently compute the *same* key without ever
   sending it anywhere. The key is derived from the **sorted pair of usernames**, so
-  every device a user owns derives the identical key — which is what lets a person
+  every device a user owns derives the identical key - which is what lets a person
   read the conversation on both their laptop and their phone.
 - Every message is sealed with **AES-256-GCM** using that key and a fresh random
   nonce. Extra data (sender, recipient, message id, time) is bound into the seal,
   so a sealed message cannot be replayed in a different context or swapped for
   another.
-- The **relay only ever sees the sealed version** — it has no keys and cannot read
+- The **relay only ever sees the sealed version** - it has no keys and cannot read
   anything.
 
 ## 2. Password hashing
 
-Your password is never stored directly. It is turned into a **hash** — a one-way
-scramble that cannot be reversed — using **Argon2id** (a strong, slow,
+Your password is never stored directly. It is turned into a **hash** - a one-way
+scramble that cannot be reversed - using **Argon2id** (a strong, slow,
 memory-hard method: 64 MiB, 3 passes). There is one permanent hash per user,
 created during provisioning by the keytool and stored in that user's config.
 
 The same password also derives (via Argon2id with separate salts) the key that
 unlocks your private key and the key that encrypts your local database. Every
-login is verified by the app's core, which is what unlocks those — the UI never
+login is verified by the app's core, which is what unlocks those - the UI never
 stores or checks the password itself.
 
 ## 3. Encrypted local storage
@@ -52,7 +52,7 @@ stores or checks the password itself.
 - **Your private key on disk:** stored in `identity.json` **encrypted with your
   password** (AES-256-GCM). Useless to anyone who copies the file.
 - **Small UI state** (theme, recent emoji, the notification toggle) is the only
-  thing stored outside the encrypted database — and it holds no password, message
+  thing stored outside the encrypted database - and it holds no password, message
   text, or keys.
 
 ## What the relay can and cannot see
@@ -65,7 +65,7 @@ stores or checks the password itself.
 | Which user (and device) a blob is addressed to | Anything decrypted |
 
 The relay authenticates apps with a per-user **token**, but it only ever stores
-the token's **SHA-256 digest**, not the token itself — so even a full compromise
+the token's **SHA-256 digest**, not the token itself - so even a full compromise
 of the relay host does not reveal a usable token or any message content. The relay
 also keeps everything in **RAM only**; a restart wipes all queued blobs.
 
@@ -73,18 +73,33 @@ also keeps everything in **RAM only**; a restart wipes all queued blobs.
 
 When a message contains a web address, the shared message logic turns it into a
 link carefully: only `http(s)`/`www.` addresses become links (never `javascript:`
-or other schemes), every link is forced absolute, and links open with
-`rel="noopener noreferrer nofollow"` so the opened page cannot control the app.
+or other schemes), every link is forced absolute, and links open in
+the normal browser, never inside the app.
 
 ## Replies
 
 A reply carries only the **id** of the message it answers, embedded inside the
 normal content and sealed with the same AES-256-GCM encryption. The relay still
-sees only ciphertext — the reply reference never leaves your device in the clear.
+sees only ciphertext - the reply reference never leaves your device in the clear.
+
+## Edits and deletions
+
+An edit or a deletion is a normal encrypted message whose content is an instruction,
+so the relay cannot tell it from text. An app accepts it only from the person who
+wrote the original message.
+
+## Setup and backup files
+
+- The **setup file** for the other person holds their relay token in readable form
+  and their private key encrypted with their password. Send it privately, tell them
+  the password separately, and delete the file afterwards.
+- A **backup** is encrypted with AES-256-GCM under a key made from your password
+  (Argon2id, with a new salt for every file). It shows nothing without the password,
+  not even the usernames.
 
 ## Good habits
 
-- Use a strong, unique password. There is **no password recovery** by design — the
+- Use a strong, unique password. There is **no password recovery** by design - the
   password is what unlocks all the encryption.
 - Keep `identity.json` and the relay token private; distribute config out of band.
 - Always use `wss://` (encrypted WebSocket) for a real, internet-facing relay.
@@ -99,4 +114,4 @@ sees only ciphertext — the reply reference never leaves your device in the cle
   captured. This is a deliberate simplicity trade-off for a two-person tool.
 - The Argon2id password check and the encrypted key/database are what actually
   protect your data at rest; an unlocked, logged-in session on an unattended device
-  is readable, so lock or close it when away.
+  is readable until the auto-lock returns it to the terminal.

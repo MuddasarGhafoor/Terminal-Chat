@@ -28,6 +28,10 @@ export interface Message {
   content: string;
   timestamp: number; // ms since epoch
   status: MessageStatus;
+  /** The text was changed after sending. */
+  edited: boolean;
+  /** Deleted for both people; the content is empty. */
+  deleted: boolean;
 }
 
 /** The peer's live status, shown in the top bar. */

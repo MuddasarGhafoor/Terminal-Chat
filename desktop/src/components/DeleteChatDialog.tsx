@@ -3,7 +3,7 @@
 // encrypted SQLite store).
 
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, errorText } from "../api";
 
 interface DeleteChatDialogProps {
   onDeleted: () => void;
@@ -34,7 +34,7 @@ export function DeleteChatDialog({ onDeleted, onClose }: DeleteChatDialogProps) 
       await api.deleteChat(password);
       onDeleted();
     } catch (err) {
-      setError(typeof err === "string" ? err : "Authentication failed.");
+      setError(errorText(err));
       setPassword("");
       setBusy(false);
     }

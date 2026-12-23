@@ -41,7 +41,7 @@ export function TopBar({
   onDelete,
   onReturnToTerminal,
 }: Props) {
-  const online = peer.state !== 'OFFLINE';
+  const online = peer.connected && peer.state !== 'OFFLINE';
   const iconColor = colors.fgDim;
 
   return (
@@ -76,7 +76,7 @@ export function TopBar({
                 ]}
               />
               <Text style={[styles.statusText, {color: colors.fgDim}]} numberOfLines={1}>
-                {presenceLabel(peer.state, peer.lastSeen)}
+                {peer.connected ? presenceLabel(peer.state, peer.lastSeen) : 'Connecting…'}
               </Text>
             </View>
           </View>

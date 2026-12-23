@@ -1,12 +1,13 @@
 // The TerminalChat core: the single object the UI talks to. It combines the
-// roles the desktop splits between the Rust backend and src/api.ts —
+// roles the desktop splits between the Rust backend and src/api.ts -
 // configuration, login, the encrypted store, the relay client, receipts,
-// presence, and notifications — behind a small event-emitting API.
+// presence, and notifications - behind a small event-emitting API.
 //
 // Semantics mirror desktop/src-tauri/src/commands.rs and ws_client.rs exactly,
 // so mobile behaves like a desktop client against the same relay and protocol.
 
-import type {ServerFrame} from '@shared/protocol';
+import {encodeDelete, encodeEdit, isControl, parseChange, parseMessageContent} from '@shared/messageText';
+import {MAX_HEADER_CHARS, MAX_MESSAGE_CHARS, type ServerFrame} from '@shared/protocol';
 import {STATUS, type Message, type MessageStatus, type PeerStatus, type PresenceState} from '@shared/types';
 
 import {loadConfig, type LoadedConfig} from './config';
@@ -35,6 +36,8 @@ interface ActiveSession {
 
 interface CoreEvents {
   message: Message;
+  /** A stored message was edited or deleted. */
+  updated: Message;
   status: {ids: string[]; status: MessageStatus};
   connection: boolean;
   peerPresence: {state: PresenceState; lastSeen: number | null};
@@ -57,6 +60,9 @@ export class AuthError extends Error {
   }
 }
 
+/** A message that cannot be sent; the text is meant for the user. */
+export class MessageError extends Error {}
+
 class TerminalChatCore {
   private configResult = loadConfig();
   private relay: RelayClient | null = null;
@@ -66,10 +72,17 @@ class TerminalChatCore {
   private peerPresence: PresenceState = 'OFFLINE';
   private peerLastSeen: number | null = null;
   private connected = false;
+  /** The run of the relay we are connected to (older relays send none). */
+  private relayId: string | null = null;
+  /** The app is on screen; without it nobody is reading. */
+  private foreground = true;
+  /** Incoming messages are stored one after the other, in order. */
+  private incoming: Promise<void> = Promise.resolve();
   private notificationsEnabled = true;
 
   private readonly listeners: {[K in keyof CoreEvents]: Set<Listener<K>>} = {
     message: new Set(),
+    updated: new Set(),
     status: new Set(),
     connection: new Set(),
     peerPresence: new Set(),
@@ -94,7 +107,7 @@ class TerminalChatCore {
           deviceId,
         },
         {
-          onConnected: peerPresence => this.handleConnected(peerPresence),
+          onConnected: (peerPresence, relayId) => this.handleConnected(peerPresence, relayId),
           onDisconnected: () => this.handleDisconnected(),
           onFrame: frame => this.handleFrame(frame),
         },
@@ -181,16 +194,7 @@ class TerminalChatCore {
       store,
     };
 
-    // If the relay is already connected, announce readiness and flush anything
-    // that was queued while offline / unauthenticated.
-    if (this.relay && this.connected) {
-      this.relay.send({type: 'ready'});
-      await this.flushPending();
-    }
-  }
-
-  isAuthenticated(): boolean {
-    return this.session !== null;
+    await this.goReady();
   }
 
   // --- messaging ----------------------------------------------------------
@@ -199,12 +203,23 @@ class TerminalChatCore {
     return this.requireSession().store.listMessages();
   }
 
-  /** Store-first send (survives crashes), then encrypt + hand to the relay. */
-  async sendMessage(content: string): Promise<Message> {
-    const session = this.requireSession();
+  /** Check text from the composer (it may carry a reply header). */
+  private checkedContent(content: string): string {
+    const text = content.trimEnd();
+    const {body} = parseMessageContent(text);
+    if (!body.trim() || isControl(text)) {
+      throw new MessageError('The message cannot be sent.');
+    }
+    if (Array.from(body).length > MAX_MESSAGE_CHARS || text.length - body.length > MAX_HEADER_CHARS) {
+      throw new MessageError(`The message is longer than ${MAX_MESSAGE_CHARS} characters.`);
+    }
+    return text;
+  }
+
+  /** Store first (survives crashes), then encrypt + hand to the relay. */
+  private async storeAndSend(session: ActiveSession, content: string): Promise<string> {
     const id = uuidv4();
     const createdAt = Date.now();
-
     await session.store.insertMessage({
       id,
       sender: session.username,
@@ -213,17 +228,60 @@ class TerminalChatCore {
       createdAt,
       status: STATUS.PENDING,
       readAcked: true,
+      needsSend: true,
     });
     this.sendEnvelope(session, id, content, createdAt);
+    return id;
+  }
 
-    return {id, direction: 'out', content, timestamp: createdAt, status: STATUS.PENDING};
+  private async storedMessage(session: ActiveSession, id: string): Promise<Message> {
+    const message = await session.store.getMessage(id);
+    if (!message) throw new MessageError('The message is no longer here.');
+    return message;
+  }
+
+  async sendMessage(content: string): Promise<Message> {
+    const session = this.requireSession();
+    const id = await this.storeAndSend(session, this.checkedContent(content));
+    return this.storedMessage(session, id);
+  }
+
+  /** Change the text of one of your own messages, for both people. */
+  async editMessage(id: string, content: string): Promise<Message> {
+    const session = this.requireSession();
+    const text = this.checkedContent(content);
+    const current = await this.storedMessage(session, id);
+    if (current.direction !== 'out' || current.deleted) {
+      throw new MessageError('Only your own messages can be edited.');
+    }
+    if (current.content !== text) {
+      await this.storeAndSend(session, encodeEdit(id, text));
+    }
+    return this.storedMessage(session, id);
+  }
+
+  /**
+   * Delete one message: for both people (own messages only), or just here.
+   * Returns what is left to show, or null.
+   */
+  async deleteMessage(id: string, forEveryone: boolean): Promise<Message | null> {
+    const session = this.requireSession();
+    if (!forEveryone) {
+      await session.store.deleteHere(id);
+      return null;
+    }
+    if ((await this.storedMessage(session, id)).direction !== 'out') {
+      throw new MessageError('Only your own messages can be deleted for everyone.');
+    }
+    await this.storeAndSend(session, encodeDelete(id));
+    return this.storedMessage(session, id);
   }
 
   private sendEnvelope(session: ActiveSession, id: string, content: string, createdAt: number): void {
-    if (!this.relay) return;
+    if (!this.connected) return; // sent from the store after reconnecting
     const aad = transportAad(session.username, session.peerUsername, id, createdAt);
     const {nonce, ciphertext} = aeadEncrypt(session.convKey, utf8ToBytes(content), aad);
-    this.relay.send({
+    this.relay?.send({
       type: 'send',
       to: session.peerUsername,
       envelope: {
@@ -235,21 +293,55 @@ class TerminalChatCore {
     });
   }
 
-  private async flushPending(): Promise<void> {
-    if (!this.session) return;
-    const pending = await this.session.store.pendingOutgoing();
-    for (const item of pending) {
-      this.sendEnvelope(this.session, item.id, item.content, item.createdAt);
+  /**
+   * Tell the relay this device can store messages, and hand it everything that
+   * is waiting. Called after login and after every reconnect; does nothing
+   * until both a session and a connection exist.
+   */
+  private async goReady(): Promise<void> {
+    const session = this.session;
+    if (!session || !this.connected) return;
+    this.relay?.send({type: 'ready'});
+    // The relay keeps its queue in RAM. After it restarts, everything unread is
+    // sent once more. An older relay sends no id, so every connection may be a
+    // new run.
+    const relayId = this.relayId;
+    if (relayId === null || (await session.store.getSetting('relay_id')) !== relayId) {
+      await session.store.resendUnread();
+      await session.store.setSetting('relay_id', relayId ?? '');
+    }
+    for (const item of await session.store.unsent()) {
+      this.sendEnvelope(session, item.id, item.content, item.createdAt);
+    }
+    await this.markRead();
+  }
+
+  /** The chat is open on a screen that is in use, so new messages are read. */
+  private isReading(): boolean {
+    return this.foreground && this.localPresence === 'CHAT_ACTIVE';
+  }
+
+  /**
+   * Send read receipts for every stored incoming message that has none yet.
+   * Nothing is marked while the person is away or the relay is unreachable;
+   * this runs again when either changes.
+   */
+  private async markRead(): Promise<void> {
+    const session = this.session;
+    if (!session || !this.connected || !this.isReading()) return;
+    const ids = await session.store.unackedIncomingIds();
+    // The relay ignores receipts with more than 4096 ids.
+    for (let i = 0; i < ids.length; i += 1000) {
+      const chunk = ids.slice(i, i + 1000);
+      if (!this.relay?.send({type: 'read_ack', to: session.peerUsername, ids: chunk})) return;
+      await session.store.markReadAcked(chunk);
     }
   }
 
-  /** Send read receipts for every stored incoming message that has none yet. */
-  async markRead(): Promise<void> {
-    const session = this.requireSession();
-    const ids = await session.store.unackedIncomingIds();
-    if (ids.length === 0) return;
-    this.relay?.send({type: 'read_ack', to: session.peerUsername, ids});
-    await session.store.markReadAcked(ids);
+  private notifyIfAway(): void {
+    if (!this.isReading() && this.notificationsEnabled) {
+      void showActivityNotification();
+    }
   }
 
   // --- presence -----------------------------------------------------------
@@ -257,6 +349,16 @@ class TerminalChatCore {
   setPresence(state: PresenceState): void {
     this.localPresence = state;
     this.relay?.send({type: 'presence', state});
+    // Opening the chat reads what arrived meanwhile.
+    void this.markRead();
+  }
+
+  /** The app came to the front or left it. */
+  setForeground(foreground: boolean): void {
+    this.foreground = foreground;
+    if (!foreground) return;
+    this.relay?.retryNow();
+    void this.markRead();
   }
 
   getPeerStatus(): PeerStatus {
@@ -289,17 +391,15 @@ class TerminalChatCore {
 
   // --- relay handlers -----------------------------------------------------
 
-  private handleConnected(peerPresence: PresenceState): void {
+  private handleConnected(peerPresence: PresenceState, relayId: string | null): void {
     this.connected = true;
+    this.relayId = relayId;
     this.peerPresence = peerPresence;
     this.emit('connection', true);
     this.emit('peerPresence', {state: peerPresence, lastSeen: this.peerLastSeen});
 
     this.relay?.send({type: 'presence', state: this.localPresence});
-    if (this.session) {
-      this.relay?.send({type: 'ready'});
-      void this.flushPending();
-    }
+    void this.goReady();
   }
 
   private handleDisconnected(): void {
@@ -312,6 +412,7 @@ class TerminalChatCore {
   private handleFrame(frame: ServerFrame): void {
     switch (frame.type) {
       case 'receipt':
+        void this.session?.store.markSent(frame.id);
         void this.applyStatus([frame.id], STATUS.SENT);
         break;
       case 'delivered':
@@ -321,7 +422,7 @@ class TerminalChatCore {
         void this.applyStatus(frame.ids, STATUS.READ);
         break;
       case 'message':
-        void this.handleIncomingMessage(frame.from, frame.envelope);
+        this.incoming = this.incoming.then(() => this.handleIncomingMessage(frame.from, frame.envelope));
         break;
       case 'peer_presence':
         this.peerPresence = frame.state;
@@ -331,9 +432,7 @@ class TerminalChatCore {
         this.emit('peerPresence', {state: frame.state, lastSeen: this.peerLastSeen});
         break;
       case 'notify':
-        if (this.localPresence !== 'CHAT_ACTIVE' && this.notificationsEnabled) {
-          void showActivityNotification();
-        }
+        this.notifyIfAway();
         break;
       case 'welcome':
       case 'error':
@@ -351,8 +450,8 @@ class TerminalChatCore {
   }
 
   // Two shapes arrive here:
-  //   * from === peer — a genuine incoming message from the other person.
-  //   * from === me   — an echo of a message I sent from ANOTHER of my own
+  //   * from === peer - a genuine incoming message from the other person.
+  //   * from === me   - an echo of a message I sent from ANOTHER of my own
   //     devices (phone + desktop signed in as the same user). Every device
   //     shares one keypair, so this device can decrypt it; it is stored as an
   //     OUTGOING message so both devices show the same history.
@@ -369,12 +468,6 @@ class TerminalChatCore {
     const recipient = isEcho ? session.peerUsername : session.username;
     if (!isEcho && from !== session.peerUsername) return;
 
-    // Content-free notification for genuine incoming messages only (never for
-    // an echo of something I typed myself), and only when not in the chat.
-    if (!isEcho && this.localPresence !== 'CHAT_ACTIVE' && this.notificationsEnabled) {
-      void showActivityNotification();
-    }
-
     let content: string;
     try {
       const nonce = base64ToBytes(envelope.nonce);
@@ -388,11 +481,11 @@ class TerminalChatCore {
       return;
     }
 
-    const inChat = this.localPresence === 'CHAT_ACTIVE';
-    // An echo is already accepted+delivered by the relay, so it is at least
-    // "sent"; its ticks are then upgraded by the Delivered/Read receipts the
-    // relay broadcasts to all of the sender's devices.
-    const status = isEcho ? STATUS.SENT : STATUS.PENDING;
+    // Edits and deletions are not something to read: they count as read as soon
+    // as they are stored, which also tells the sender they have arrived.
+    const change = parseChange(content);
+    const control = isControl(content);
+    const readNow = !isEcho && (control || this.isReading());
     try {
       const isNew = await session.store.insertMessage({
         id: envelope.id,
@@ -400,25 +493,25 @@ class TerminalChatCore {
         recipient,
         content,
         createdAt: envelope.sent_at,
-        status,
-        readAcked: isEcho || inChat,
+        // An echo is already accepted by the relay, so it is at least "sent";
+        // its ticks are then upgraded by the Delivered/Read receipts the relay
+        // broadcasts to all of the sender's devices.
+        status: isEcho ? STATUS.SENT : STATUS.PENDING,
+        readAcked: isEcho || readNow,
+        needsSend: false,
       });
       // Confirm storage for BOTH genuine messages and echoes: the relay holds
       // each message until every device (including your other ones) has stored
-      // it. Only a genuine incoming message gets a read receipt.
+      // it. Only a genuine incoming message gets a read receipt. One that was
+      // read before is here again because its receipt got lost.
       this.relay?.send({type: 'stored', ids: [envelope.id]});
-      if (!isEcho && inChat) {
+      if (readNow || (!isEcho && (await session.store.isReadAcked(envelope.id)))) {
         this.relay?.send({type: 'read_ack', to: from, ids: [envelope.id]});
       }
-      if (isNew) {
-        this.emit('message', {
-          id: envelope.id,
-          direction: isEcho ? 'out' : 'in',
-          content,
-          timestamp: envelope.sent_at,
-          status,
-        });
-      }
+      if (!isNew) return;
+      if (!isEcho && !control) this.notifyIfAway();
+      const shown = await session.store.getMessage(change?.targetId ?? envelope.id);
+      if (shown) this.emit(control ? 'updated' : 'message', shown);
     } catch {
       // Storage failed: do NOT ack; the relay will redeliver later.
     }

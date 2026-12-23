@@ -7,7 +7,7 @@
 //!   * a message is fanned out to every device of the recipient AND echoed to
 //!     the sender's *other* devices (so what you type on your laptop also shows
 //!     up on your phone),
-//!   * a user's presence is the UNION of their devices — "online" if any device
+//!   * a user's presence is the UNION of their devices - "online" if any device
 //!     is connected, "offline" only when the last one drops,
 //!   * a message is RETAINED until every known device of both users (except the
 //!     one that sent it) has confirmed encrypted storage with `Stored`. Offline
@@ -16,7 +16,7 @@
 //!     relay's copy deleted.
 //!
 //! "Known" means a device that has authenticated locally (sent `Ready`) at
-//! least once since the relay started — i.e. a real, logged-in device with a
+//! least once since the relay started - i.e. a real, logged-in device with a
 //! local store to sync to. Since the relay keeps everything in RAM, a restart
 //! forgets known devices and the message log (clients re-establish state on
 //! reconnect); this is the documented trade-off of a zero-persistence relay.
@@ -108,6 +108,8 @@ pub struct Hub {
     config: RelayConfig,
     state: Mutex<HubState>,
     next_conn_id: AtomicU64,
+    /// Random per run; see `ServerFrame::Welcome::relay_id`.
+    relay_id: String,
 }
 
 impl Hub {
@@ -120,6 +122,7 @@ impl Hub {
             config,
             state: Mutex::new(HubState { users, messages: Vec::new() }),
             next_conn_id: AtomicU64::new(1),
+            relay_id: uuid::Uuid::new_v4().to_string(),
         }
     }
 
@@ -316,6 +319,7 @@ pub async fn handle_connection(hub: Arc<Hub>, stream: TcpStream, addr: SocketAdd
                 version: PROTOCOL_VERSION,
                 peer_username: peer_username.clone(),
                 peer_presence,
+                relay_id: Some(hub.relay_id.clone()),
             },
         );
 

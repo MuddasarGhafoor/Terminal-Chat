@@ -1,38 +1,72 @@
-// Bottom input area: optional reply preview, emoji button, auto-growing
+// Bottom input area: optional reply or edit preview, emoji button, auto-growing
 // multiline textarea, send button. ENTER sends; SHIFT+ENTER inserts a newline.
 // The emoji picker (emoji-mart) inserts at the caret position. The textarea
 // scrolls without a visible scrollbar, like modern chat apps.
 
-import { useEffect, useRef, useState } from "react";
-import { Smile, SendHorizontal, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, Smile, SendHorizontal, X } from "lucide-react";
 import { EmojiPicker } from "./EmojiPicker";
 import { parseMessageContent, replyPreview } from "@shared/messageText";
-import type { Message, Theme } from "../types";
+import type { ComposeTarget, Theme } from "../types";
 
 interface ComposerProps {
-  onSend: (text: string) => void;
+  /** Send or save; false means it failed and the text must stay. */
+  onSubmit: (text: string) => Promise<boolean>;
   theme: Theme;
   peerName: string;
-  /** The message being replied to, or null. */
-  replyTo: Message | null;
-  /** Dismiss the active reply. */
-  onCancelReply: () => void;
-  disabled?: boolean;
+  /** The message being replied to or edited, or null. */
+  target: ComposeTarget | null;
+  onCancelTarget: () => void;
+  /** Unsent text, which outlives this component while the chat is locked. */
+  draftRef: React.MutableRefObject<string>;
+  error: string | null;
 }
 
 const MAX_CHARS = 8000;
 
-export function Composer({ onSend, theme, peerName, replyTo, onCancelReply, disabled }: ComposerProps) {
-  const [text, setText] = useState("");
+export function Composer({
+  onSubmit,
+  theme,
+  peerName,
+  target,
+  onCancelTarget,
+  draftRef,
+  error,
+}: ComposerProps) {
+  const [text, setText] = useState(draftRef.current);
+  const [busy, setBusy] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
   const emojiBtnRef = useRef<HTMLButtonElement>(null);
 
-  // Focus the input when a reply is started.
+  const editing = target?.kind === "edit" ? target.message : null;
+
+  // An edit borrows the input; the draft comes back when it ends.
+  const editedId = editing?.id;
   useEffect(() => {
-    if (replyTo) textareaRef.current?.focus();
-  }, [replyTo]);
+    if (!editing) return;
+    setText(parseMessageContent(editing.content).body);
+    return () => setText(draftRef.current);
+    // Only when another message is edited, not when its ticks change.
+  }, [editedId]);
+
+  const type = (next: string) => {
+    setText(next);
+    if (!editing) draftRef.current = next;
+  };
+
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, [target]);
+
+  // Grow with the text, up to a limit.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [text]);
 
   // Close the emoji popover on outside click / Escape. Attaching on the next
   // tick avoids the opening click immediately closing it.
@@ -56,48 +90,40 @@ export function Composer({ onSend, theme, peerName, replyTo, onCancelReply, disa
     };
   }, [showEmoji]);
 
-  const autoGrow = () => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  };
-
-  const doSend = () => {
+  const submit = async () => {
     const trimmed = text.trim();
-    if (!trimmed || disabled) return;
-    onSend(trimmed);
-    setText("");
-    requestAnimationFrame(() => {
-      if (textareaRef.current) textareaRef.current.style.height = "auto";
-    });
+    if (!trimmed || busy) return;
+    setBusy(true);
+    const done = await onSubmit(trimmed);
+    setBusy(false);
+    // After an edit the draft returns by itself.
+    if (done && !editing) type("");
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      doSend();
-    } else if (e.key === "Escape" && replyTo && !showEmoji) {
+      void submit();
+    } else if (e.key === "Escape" && target && !showEmoji) {
       e.preventDefault();
-      onCancelReply();
+      onCancelTarget();
     }
   };
 
   const insertEmoji = (emoji: string) => {
     const el = textareaRef.current;
     if (!el) {
-      setText((t) => (t + emoji).slice(0, MAX_CHARS));
+      type((text + emoji).slice(0, MAX_CHARS));
       return;
     }
     const start = el.selectionStart ?? text.length;
     const end = el.selectionEnd ?? text.length;
     const next = (text.slice(0, start) + emoji + text.slice(end)).slice(0, MAX_CHARS);
-    setText(next);
+    type(next);
     requestAnimationFrame(() => {
       el.focus();
       const caret = start + emoji.length;
       el.setSelectionRange(caret, caret);
-      autoGrow();
     });
   };
 
@@ -109,22 +135,28 @@ export function Composer({ onSend, theme, peerName, replyTo, onCancelReply, disa
         </div>
       )}
 
-      {replyTo && (
+      {error && (
+        <div className="composer__error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {target && (
         <div className="composer__reply">
           <div className="composer__reply-body">
             <span className="composer__reply-name">
-              {replyTo.direction === "out" ? "You" : peerName}
+              {editing ? "Edit message" : target.message.direction === "out" ? "You" : peerName}
             </span>
             <span className="composer__reply-text">
-              {replyPreview(parseMessageContent(replyTo.content).body)}
+              {replyPreview(parseMessageContent(target.message.content).body)}
             </span>
           </div>
           <button
             type="button"
             className="composer__reply-close"
-            onClick={onCancelReply}
-            title="Cancel reply"
-            aria-label="Cancel reply"
+            onClick={onCancelTarget}
+            title="Cancel"
+            aria-label="Cancel"
           >
             <X size={18} />
           </button>
@@ -150,23 +182,20 @@ export function Composer({ onSend, theme, peerName, replyTo, onCancelReply, disa
           value={text}
           maxLength={MAX_CHARS}
           rows={1}
-          onChange={(e) => {
-            setText(e.target.value);
-            autoGrow();
-          }}
+          onChange={(e) => type(e.target.value)}
           onKeyDown={onKeyDown}
-          disabled={disabled}
+          autoFocus
         />
 
         <button
           type="button"
           className="composer__send"
-          onClick={doSend}
-          disabled={disabled || !text.trim()}
-          title="Send (Enter)"
-          aria-label="Send message"
+          onClick={() => void submit()}
+          disabled={busy || !text.trim()}
+          title={editing ? "Save (Enter)" : "Send (Enter)"}
+          aria-label={editing ? "Save message" : "Send message"}
         >
-          <SendHorizontal size={20} />
+          {editing ? <Check size={20} /> : <SendHorizontal size={20} />}
         </button>
       </div>
     </div>

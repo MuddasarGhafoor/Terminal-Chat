@@ -6,8 +6,8 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 
 // The monorepo's shared, framework-agnostic code (../shared) is imported via
-// the "@shared" alias. It is compiled directly by this build — no separate
-// build step — so the desktop app always uses the exact same message/protocol
+// the "@shared" alias. It is compiled directly by this build - no separate
+// build step - so the desktop app always uses the exact same message/protocol
 // logic the mobile client will use.
 const sharedDir = fileURLToPath(new URL("../shared", import.meta.url));
 

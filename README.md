@@ -1,6 +1,6 @@
 # TerminalChat
 
-A private, **end-to-end encrypted messenger for exactly two people** — disguised
+A private, **end-to-end encrypted messenger for exactly two people** - disguised
 as a live Linux terminal. It runs on **desktop** (Windows/macOS/Linux) and
 **Android**, and each person can be signed in on their laptop and their phone at
 the same time.
@@ -9,7 +9,7 @@ the same time.
 Open the app → looks like a plain Linux terminal → secret gesture → login → chat
 ```
 
-There is **no** registration, signup, profiles, groups, or contacts — just two
+There is **no** registration, signup, profiles, groups, or contacts - just two
 predefined users, forever. When idle it looks like an ordinary terminal; the chat
 only appears after a secret gesture **and** a password login, and the same gesture
 drops instantly back to the terminal disguise.
@@ -18,7 +18,7 @@ drops instantly back to the terminal disguise.
 
 ## Start here
 
-- **New to the project?** Read **[GUIDE.md](GUIDE.md)** — it tells you which docs
+- **New to the project?** Read **[GUIDE.md](GUIDE.md)** - it tells you which docs
   to read, in what order, for what you want to do.
 - **Setting it up from a fresh clone?** Go straight to
   **[docs/setup.md](docs/setup.md)** (every step) or
@@ -28,7 +28,7 @@ drops instantly back to the terminal disguise.
 
 The whole point of the build system is that shipping to both people is trivial.
 After a one-time setup, this single command produces **four ready-to-install
-apps** — each with its owner's identity and relay address already baked in:
+apps** - each with its owner's identity and relay address already baked in:
 
 ```bash
 pnpm build:all
@@ -42,7 +42,7 @@ pnpm build:all
 | `dist-apps/beta-mobile/` | Beta | Beta's phone |
 
 Install each file on its owner's device and open it. **No config files to copy,
-no settings to enter, no relay URL to type** — they connect and start talking.
+no settings to enter, no relay URL to type** - they connect and start talking.
 See [docs/setup.md](docs/setup.md) for the one-time prerequisites.
 
 ---
@@ -63,7 +63,7 @@ See [docs/setup.md](docs/setup.md) for the one-time prerequisites.
   recipient's known devices has received and stored it, then drops it. Nothing is
   lost if a phone is switched off when a message is sent.
 - **Content-free notifications.** Notifications never show a name or message text
-  — only random terminal-style lines like "Secure packet received."
+  - only random terminal-style lines like "Secure packet received."
 
 ## Tech stack
 
@@ -86,7 +86,7 @@ terminal-chat/                 # Cargo workspace + JS monorepo
 ├── README.md                  # this file
 ├── GUIDE.md                   # which docs to read, in order
 ├── package.json               # root scripts: setup:demo, relay, build:all, dev:setup, …
-├── Cargo.toml                 # Rust workspace (desktop backend, relay, keytool, proto)
+├── Cargo.toml                 # Rust workspace (desktop backend, relay, keytool, provision, proto)
 ├── Dockerfile / fly.toml      # relay cloud deployment (Fly.io)
 │
 ├── scripts/                   # build-all.mjs, dev-setup.mjs, provision-mobile.mjs, icons
@@ -96,6 +96,7 @@ terminal-chat/                 # Cargo workspace + JS monorepo
 ├── mobile/                    # React Native Android app
 ├── relay-server/              # zero-knowledge relay (Rust)
 ├── keytool/                   # provisioning CLI (Rust)
+├── provision/                 # creates the two users (Rust)
 ├── proto/                     # shared wire protocol (Rust)
 ├── shared/                    # cross-client TypeScript (protocol, message logic, types)
 │
@@ -114,8 +115,8 @@ Details (concepts, no commands):
 [relay-server](docs/relay-server.md)
 
 Doing things (steps and commands):
-[setup.md](docs/setup.md) — full step-by-step from clone to installed apps ·
-[commands.md](docs/commands.md) — every command, copy-paste, in order
+[setup.md](docs/setup.md) - full step-by-step from clone to installed apps ·
+[commands.md](docs/commands.md) - every command, copy-paste, in order
 
 ## License
 

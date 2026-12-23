@@ -1,5 +1,5 @@
 // Device-local preferences (theme + notification toggle). These are stored in
-// AsyncStorage: non-secret, device-specific, and NEVER synchronized — exactly
+// AsyncStorage: non-secret, device-specific, and NEVER synchronized - exactly
 // like the desktop client (theme in the DB, notification toggle in a local
 // file). On mobile both live here.
 

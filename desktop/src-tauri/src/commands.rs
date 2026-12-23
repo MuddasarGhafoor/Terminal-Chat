@@ -9,22 +9,35 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
-use tracing::info;
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_opener::OpenerExt;
+use tracing::{info, warn};
 
-use terminalchat_proto::{ClientFrame, Envelope, PresenceState, MAX_MESSAGE_CHARS, PROTOCOL_VERSION};
+use terminalchat_proto::{ClientFrame, PresenceState, MAX_HEADER_CHARS, MAX_MESSAGE_CHARS};
 
+use crate::backup;
+use crate::config::{self, LoadedConfig};
+use crate::control;
 use crate::crypto;
-use crate::db::{self, MessageDto};
+use crate::db::{self, MessageDto, MessagePage, NewMessage};
 use crate::error::{AppError, AppResult};
+use crate::settings;
+use crate::setup::{self, NewAccounts};
 use crate::shortcut;
 use crate::state::{AppState, Session};
+use crate::window;
 use crate::ws_client;
 
 /// Delay applied after every failed authentication attempt (anti-bruteforce).
 const AUTH_FAILURE_DELAY: Duration = Duration::from_millis(750);
 
 /// Settings keys the frontend is allowed to touch.
-const ALLOWED_SETTINGS: &[&str] = &["theme"];
+const ALLOWED_SETTINGS: &[&str] = &["theme", "auto_lock_minutes"];
+
+/// Largest page of history the UI can ask for.
+const MAX_PAGE: usize = 500;
+/// Search shows at most this many matches, the newest ones.
+const MAX_SEARCH_RESULTS: usize = 300;
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -37,6 +50,8 @@ fn now_ms() -> i64 {
 #[serde(rename_all = "camelCase")]
 pub struct Bootstrap {
     pub configured: bool,
+    /// A fresh install without an account: show the setup screen.
+    pub needs_setup: bool,
     pub config_error: Option<String>,
     /// Whether the OS-level global shortcut could be registered; when false
     /// the frontend enables its own in-window key detection fallback.
@@ -62,19 +77,12 @@ pub struct PeerStatus {
     pub connected: bool,
 }
 
+/// Settings of this device, shown in the settings dialog.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DevInfo {
-    pub app_version: String,
-    pub protocol_version: u16,
-    pub config_dir: Option<String>,
-    pub relay_url: Option<String>,
-    pub db_path: Option<String>,
-    pub connected: bool,
-    pub local_username: Option<String>,
-    pub peer_username: Option<String>,
-    pub local_presence: String,
-    pub peer_presence: String,
+pub struct DeviceOptions {
+    pub close_to_tray: bool,
+    pub start_with_system: bool,
 }
 
 #[tauri::command]
@@ -85,6 +93,7 @@ pub fn get_bootstrap(app: AppHandle, state: State<'_, AppState>) -> Bootstrap {
         None => (false, Some("configuration not loaded".to_string())),
     };
     Bootstrap {
+        needs_setup: !configured && config::needs_setup(&app),
         configured,
         config_error,
         shortcut_registered: shortcut::is_registered(),
@@ -126,7 +135,7 @@ pub async fn login(
     // Already authenticated (returning from terminal to chat): the password
     // re-check above is the gate; reuse the live session.
     if let Ok(session) = state.current_session() {
-        return Ok(login_result(&app, &state, &session));
+        return Ok(login_result(&state, &session));
     }
 
     // First login this run: unlock identity, derive keys, open the store.
@@ -175,16 +184,14 @@ pub async fn login(
     *state.session.lock().expect("state lock") = Some(Arc::clone(&session));
     info!("session established for {}", session.username);
 
-    // Tell the relay we can now decrypt + store, then push anything queued.
-    if let Some(ws) = state.ws_handle() {
-        ws.send(ClientFrame::Ready);
-    }
-    ws_client::flush_pending(&app);
+    // Tell the relay we can now decrypt + store, and send what is waiting. When
+    // still offline, the relay client does the same once it connects.
+    ws_client::go_ready(&app);
 
-    Ok(login_result(&app, &state, &session))
+    Ok(login_result(&state, &session))
 }
 
-fn login_result(app: &AppHandle, state: &State<'_, AppState>, session: &Session) -> LoginResult {
+fn login_result(state: &AppState, session: &Session) -> LoginResult {
     let theme = {
         let conn = session.db.lock().expect("db lock");
         db::get_setting(&conn, "theme").ok().flatten()
@@ -193,7 +200,6 @@ fn login_result(app: &AppHandle, state: &State<'_, AppState>, session: &Session)
         .ws_handle()
         .map(|ws| ws.connected.load(std::sync::atomic::Ordering::SeqCst))
         .unwrap_or(false);
-    let _ = app;
     LoginResult {
         username: session.username.clone(),
         peer_username: session.peer_username.clone(),
@@ -203,94 +209,143 @@ fn login_result(app: &AppHandle, state: &State<'_, AppState>, session: &Session)
     }
 }
 
+/// One page of history: the newest messages, or the ones before a message that
+/// is already shown.
 #[tauri::command]
-pub fn list_messages(state: State<'_, AppState>) -> AppResult<Vec<MessageDto>> {
+pub fn list_messages(
+    state: State<'_, AppState>,
+    before_timestamp: Option<i64>,
+    before_id: Option<String>,
+    limit: usize,
+) -> AppResult<MessagePage> {
     let session = state.current_session()?;
     let conn = session.db.lock().expect("db lock");
-    db::list_messages(&conn, &session.db_key, &session.username)
+    let before = before_timestamp.zip(before_id.as_deref());
+    db::list_page(&conn, &session.db_key, &session.username, before, limit.clamp(1, MAX_PAGE))
 }
 
+/// Look up single messages, for quotes of messages that are not loaded yet.
 #[tauri::command]
-pub fn send_message(state: State<'_, AppState>, content: String) -> AppResult<MessageDto> {
+pub fn get_messages(state: State<'_, AppState>, ids: Vec<String>) -> AppResult<Vec<MessageDto>> {
     let session = state.current_session()?;
-
-    let content = content.trim_end().to_string();
-    if content.trim().is_empty() {
-        return Err(AppError::InvalidInput("message is empty".into()));
+    let conn = session.db.lock().expect("db lock");
+    let mut found = Vec::new();
+    for id in ids.iter().take(MAX_PAGE) {
+        found.extend(db::get_message(&conn, &session.db_key, &session.username, id)?);
     }
-    if content.chars().count() > MAX_MESSAGE_CHARS {
+    Ok(found)
+}
+
+/// Search the whole history, not only the loaded part.
+#[tauri::command]
+pub async fn search_messages(state: State<'_, AppState>, query: String) -> AppResult<Vec<MessageDto>> {
+    let session = state.current_session()?;
+    run_blocking(move || {
+        let conn = session.db.lock().expect("db lock");
+        db::search(&conn, &session.db_key, &session.username, &query, MAX_SEARCH_RESULTS)
+    })
+    .await
+}
+
+/// Check text from the composer (it may carry a reply header).
+fn checked_content(content: &str) -> AppResult<String> {
+    let content = content.trim_end();
+    let body = control::visible_body(content);
+    if body.trim().is_empty() {
+        return Err(AppError::InvalidInput("The message is empty.".into()));
+    }
+    let header_bytes = content.len() - body.len();
+    if body.chars().count() > MAX_MESSAGE_CHARS || header_bytes > MAX_HEADER_CHARS {
         return Err(AppError::InvalidInput(format!(
-            "message exceeds {MAX_MESSAGE_CHARS} characters"
+            "The message is longer than {MAX_MESSAGE_CHARS} characters."
         )));
     }
+    if control::is_control(content) {
+        return Err(AppError::InvalidInput("The message cannot be sent.".into()));
+    }
+    Ok(content.to_string())
+}
 
+/// Store an outgoing message (or edit / deletion) and hand it to the relay.
+/// Storing comes first, so it survives a crash or a lost connection.
+fn store_and_send(state: &AppState, session: &Session, content: &str) -> AppResult<String> {
     let id = uuid::Uuid::new_v4().to_string();
     let created_at = now_ms();
-
-    // Store first (status: pending) so the message survives crashes and
-    // network loss; the websocket task upgrades the status on Receipt.
     {
         let conn = session.db.lock().expect("db lock");
         db::insert_message(
             &conn,
             &session.db_key,
-            &id,
-            &session.username,
-            &session.peer_username,
-            &content,
-            created_at,
-            db::STATUS_PENDING,
-            true,
+            &NewMessage {
+                id: &id,
+                sender: &session.username,
+                recipient: &session.peer_username,
+                content,
+                created_at,
+                status: db::STATUS_PENDING,
+                read_acked: true,
+                needs_send: true,
+            },
         )?;
     }
-
-    // Encrypt for transport and hand to the websocket task.
-    if let Some(ws) = state.ws_handle() {
-        let aad = crypto::transport_aad(&session.username, &session.peer_username, &id, created_at);
-        let (nonce, ciphertext) = crypto::aead_encrypt(&session.conv_key, content.as_bytes(), &aad)?;
-        ws.send(ClientFrame::Send {
-            to: session.peer_username.clone(),
-            envelope: Envelope {
-                id: id.clone(),
-                nonce: crypto::b64_encode(&nonce),
-                ciphertext: crypto::b64_encode(&ciphertext),
-                sent_at: created_at,
-            },
-        });
+    if let Some(ws) = state.ws_handle().filter(|ws| ws.is_connected()) {
+        ws_client::send_envelope(session, &ws, id.clone(), content, created_at);
     }
-
-    Ok(MessageDto {
-        id,
-        direction: "out".into(),
-        content,
-        timestamp: created_at,
-        status: db::STATUS_PENDING,
-    })
+    Ok(id)
 }
 
-/// Send read receipts for every stored incoming message that has none yet.
-/// Called when the user enters the chat and when new messages arrive while
-/// the chat is open.
-#[tauri::command]
-pub fn mark_read(state: State<'_, AppState>) -> AppResult<()> {
-    let session = state.current_session()?;
-    let ids = {
-        let conn = session.db.lock().expect("db lock");
-        db::unacked_incoming_ids(&conn, &session.username)?
-    };
-    if ids.is_empty() {
-        return Ok(());
-    }
-    if let Some(ws) = state.ws_handle() {
-        ws.send(ClientFrame::ReadAck { to: session.peer_username.clone(), ids: ids.clone() });
-    }
+fn own_message(session: &Session, id: &str) -> AppResult<MessageDto> {
     let conn = session.db.lock().expect("db lock");
-    db::mark_read_acked(&conn, &ids)?;
-    Ok(())
+    db::get_message(&conn, &session.db_key, &session.username, id)?
+        .ok_or_else(|| AppError::InvalidInput("The message is no longer here.".into()))
 }
 
 #[tauri::command]
-pub fn set_presence(state: State<'_, AppState>, presence: String) -> AppResult<()> {
+pub fn send_message(state: State<'_, AppState>, content: String) -> AppResult<MessageDto> {
+    let session = state.current_session()?;
+    let content = checked_content(&content)?;
+    let id = store_and_send(&state, &session, &content)?;
+    own_message(&session, &id)
+}
+
+/// Change the text of one of your own messages, for both people.
+#[tauri::command]
+pub fn edit_message(state: State<'_, AppState>, id: String, content: String) -> AppResult<MessageDto> {
+    let session = state.current_session()?;
+    let content = checked_content(&content)?;
+    let current = own_message(&session, &id)?;
+    if current.direction != "out" || current.deleted {
+        return Err(AppError::InvalidInput("Only your own messages can be edited.".into()));
+    }
+    if current.content != content {
+        store_and_send(&state, &session, &control::encode_edit(&id, &content))?;
+    }
+    own_message(&session, &id)
+}
+
+/// Delete one message: for both people (own messages only), or just here.
+/// Returns what is left to show, if anything.
+#[tauri::command]
+pub fn delete_message(
+    state: State<'_, AppState>,
+    id: String,
+    for_everyone: bool,
+) -> AppResult<Option<MessageDto>> {
+    let session = state.current_session()?;
+    if !for_everyone {
+        let conn = session.db.lock().expect("db lock");
+        db::delete_here(&conn, &session.db_key, &id)?;
+        return Ok(None);
+    }
+    if own_message(&session, &id)?.direction != "out" {
+        return Err(AppError::InvalidInput("Only your own messages can be deleted for everyone.".into()));
+    }
+    store_and_send(&state, &session, &control::encode_delete(&id))?;
+    own_message(&session, &id).map(Some)
+}
+
+#[tauri::command]
+pub fn set_presence(app: AppHandle, state: State<'_, AppState>, presence: String) -> AppResult<()> {
     let parsed = match presence.as_str() {
         "TERMINAL_OPEN" => PresenceState::TerminalOpen,
         "CHAT_ACTIVE" => PresenceState::ChatActive,
@@ -302,6 +357,8 @@ pub fn set_presence(state: State<'_, AppState>, presence: String) -> AppResult<(
     if let Some(ws) = state.ws_handle() {
         ws.send(ClientFrame::Presence { state: parsed });
     }
+    // Opening the chat reads what arrived meanwhile.
+    ws_client::send_read_receipts(&app);
     Ok(())
 }
 
@@ -319,22 +376,33 @@ pub fn get_peer_status(app: AppHandle, state: State<'_, AppState>) -> PeerStatus
     }
 }
 
-/// Delete the local conversation history. Requires password re-confirmation.
-/// Never touches the peer's history.
-#[tauri::command]
-pub async fn delete_chat(state: State<'_, AppState>, password: String) -> AppResult<()> {
-    let loaded = state.loaded_config()?;
-    let session = state.current_session()?;
-
-    let hash = loaded.config.local_password_hash().to_string();
-    let verified =
-        tauri::async_runtime::spawn_blocking(move || crypto::verify_password(&hash, &password))
-            .await
-            .map_err(|e| AppError::Internal(e.to_string()))?;
+/// Ask for the login password again before something sensitive.
+async fn confirm_password(state: &State<'_, AppState>, password: &str) -> AppResult<()> {
+    let hash = state.loaded_config()?.config.local_password_hash().to_string();
+    let password = password.to_string();
+    let verified = run_blocking(move || Ok(crypto::verify_password(&hash, &password))).await?;
     if !verified {
         tokio::time::sleep(AUTH_FAILURE_DELAY).await;
         return Err(AppError::AuthFailed);
     }
+    Ok(())
+}
+
+/// Run slow work off the UI thread.
+async fn run_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+/// Delete the local conversation history. Requires password re-confirmation.
+/// Never touches the peer's history.
+#[tauri::command]
+pub async fn delete_chat(state: State<'_, AppState>, password: String) -> AppResult<()> {
+    let session = state.current_session()?;
+    confirm_password(&state, &password).await?;
 
     let conn = session.db.lock().expect("db lock");
     db::delete_all_messages(&conn)?;
@@ -356,15 +424,46 @@ pub fn get_setting(state: State<'_, AppState>, key: String) -> AppResult<Option<
 /// never synchronized; readable without a session (works in terminal mode).
 #[tauri::command]
 pub fn get_notifications_enabled(state: State<'_, AppState>) -> bool {
-    state.notifications_enabled()
+    state.device_settings().notifications_enabled
 }
 
-/// Enable/disable desktop notifications on THIS device. Updates the cached
-/// value and persists it next to the databases. No session required.
+/// Change and save the settings of this device.
+fn update_settings(app: &AppHandle, change: impl FnOnce(&mut settings::DeviceSettings)) {
+    let state = app.state::<AppState>();
+    let updated = {
+        let mut current = state.settings.lock().expect("state lock");
+        change(&mut current);
+        *current
+    };
+    settings::save(app, updated);
+}
+
 #[tauri::command]
-pub fn set_notifications_enabled(app: AppHandle, state: State<'_, AppState>, enabled: bool) {
-    state.set_notifications_enabled(enabled);
-    crate::notifications::persist_enabled(&app, enabled);
+pub fn set_notifications_enabled(app: AppHandle, enabled: bool) {
+    update_settings(&app, |s| s.notifications_enabled = enabled);
+}
+
+#[tauri::command]
+pub fn get_device_options(app: AppHandle, state: State<'_, AppState>) -> DeviceOptions {
+    DeviceOptions {
+        close_to_tray: state.device_settings().close_to_tray,
+        start_with_system: app.autolaunch().is_enabled().unwrap_or(false),
+    }
+}
+
+#[tauri::command]
+pub fn set_close_to_tray(app: AppHandle, enabled: bool) {
+    update_settings(&app, |s| s.close_to_tray = enabled);
+}
+
+#[tauri::command]
+pub fn set_start_with_system(app: AppHandle, enabled: bool) -> AppResult<()> {
+    let autostart = app.autolaunch();
+    let result = if enabled { autostart.enable() } else { autostart.disable() };
+    result.map_err(|e| {
+        warn!("cannot change the startup entry: {e}");
+        AppError::InvalidInput("The startup setting could not be changed.".into())
+    })
 }
 
 #[tauri::command]
@@ -380,34 +479,112 @@ pub fn set_setting(state: State<'_, AppState>, key: String, value: String) -> Ap
     db::set_setting(&conn, &key, &value)
 }
 
-/// Diagnostics for the Developer dialog. Requires an active session so an
-/// unauthenticated observer cannot enumerate paths or usernames.
+/// Open a web link in the default browser. Only http(s) is accepted.
 #[tauri::command]
-pub fn get_dev_info(app: AppHandle, state: State<'_, AppState>) -> AppResult<DevInfo> {
-    let session = state.current_session()?;
-    let loaded = state.loaded_config().ok();
-    let connected = state
-        .ws_handle()
-        .map(|ws| ws.connected.load(std::sync::atomic::Ordering::SeqCst))
-        .unwrap_or(false);
-    let db_path = app
-        .path()
-        .app_data_dir()
-        .ok()
-        .map(|d| d.join(format!("{}.db", session.username)).display().to_string());
+pub fn open_link(app: AppHandle, url: String) -> AppResult<()> {
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err(AppError::InvalidInput("This link cannot be opened.".into()));
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| AppError::Internal(format!("cannot open the browser: {e}")))
+}
 
-    Ok(DevInfo {
-        app_version: app.package_info().version.to_string(),
-        protocol_version: PROTOCOL_VERSION,
-        config_dir: loaded.as_ref().map(|l| l.dir.display().to_string()),
-        relay_url: loaded.as_ref().map(|l| l.config.relay_url.clone()),
-        db_path,
-        connected,
-        local_username: Some(session.username.clone()),
-        peer_username: Some(session.peer_username.clone()),
-        local_presence: state.local_presence().as_str().to_string(),
-        peer_presence: state.peer_presence().as_str().to_string(),
+/// Remember a saved file, so the UI can offer to show it.
+fn remember_saved(state: &AppState, path: std::path::PathBuf) -> String {
+    let shown = path.display().to_string();
+    *state.last_saved.lock().expect("state lock") = Some(path);
+    shown
+}
+
+/// Show the file this app saved last in the file manager.
+#[tauri::command]
+pub fn show_saved_file(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    let path = state.last_saved.lock().expect("state lock").clone();
+    let path = path.ok_or_else(|| AppError::InvalidInput("Nothing was saved yet.".into()))?;
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|e| AppError::Internal(format!("cannot open the folder: {e}")))
+}
+
+/// Save an encrypted backup of the chat. Returns the path of the file.
+#[tauri::command]
+pub async fn export_backup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    password: String,
+) -> AppResult<String> {
+    let session = state.current_session()?;
+    confirm_password(&state, &password).await?;
+    let dir = setup::save_dir(&app)?;
+    let path = run_blocking(move || {
+        let messages = {
+            let conn = session.db.lock().expect("db lock");
+            db::export_messages(&conn, &session.db_key)?
+        };
+        let path = dir.join(format!("backup-{}.json", db::file_stamp()?));
+        std::fs::write(&path, backup::seal(&password, &messages)?)?;
+        Ok(path)
     })
+    .await?;
+    Ok(remember_saved(&state, path))
+}
+
+/// Add the messages of a backup file to the chat. Returns how many were new.
+#[tauri::command]
+pub async fn import_backup(
+    state: State<'_, AppState>,
+    content: String,
+    password: String,
+) -> AppResult<usize> {
+    let session = state.current_session()?;
+    run_blocking(move || {
+        let messages = backup::open(&password, &content)?;
+        let mut conn = session.db.lock().expect("db lock");
+        db::import_messages(
+            &mut conn,
+            &session.db_key,
+            &session.username,
+            &session.peer_username,
+            &messages,
+        )
+    })
+    .await
+}
+
+/// Start using a new account.
+fn use_account(state: &AppState, loaded: LoadedConfig) {
+    *state.loaded.lock().expect("state lock") = Some(Ok(loaded));
+    state.config_ready.notify_one();
+}
+
+/// First run: create both accounts. Returns the folder with the files for the
+/// other person and for the relay.
+#[tauri::command]
+pub async fn create_accounts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    accounts: NewAccounts,
+) -> AppResult<String> {
+    let handle = app.clone();
+    let (loaded, dir) = run_blocking(move || setup::create_accounts(&handle, &accounts)).await?;
+    use_account(&state, loaded);
+    Ok(remember_saved(&state, dir))
+}
+
+/// First run: use the setup file made on the other person's computer.
+#[tauri::command]
+pub fn import_setup(app: AppHandle, state: State<'_, AppState>, content: String) -> AppResult<()> {
+    use_account(&state, setup::import_file(&app, &content)?);
+    Ok(())
+}
+
+/// Bring the window back, e.g. when the secret keys are pressed while the app
+/// sits in the tray.
+#[tauri::command]
+pub fn show_window(app: AppHandle) {
+    window::show(&app);
 }
 
 /// In-window fallback path for the triple-press shortcut, used only when

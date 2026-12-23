@@ -2,7 +2,7 @@
   "name": "terminalchat-monorepo",
   "private": true,
   "version": "1.0.0",
-  "description": "TerminalChat monorepo — desktop app, mobile app, shared code, relay server, keytool, and shared proto.",
+  "description": "TerminalChat monorepo - desktop app, mobile app, shared code, relay server, keytool, and shared proto.",
   "scripts": {
     "setup:demo": "cargo run --release -p terminalchat-keytool -- demo --out config",
     "relay": "cargo run --release -p terminalchat-relay -- --config config/relay.config.json",

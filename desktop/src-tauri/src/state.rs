@@ -8,13 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use zeroize::Zeroizing;
 
 use terminalchat_proto::{ClientFrame, PresenceState};
 
 use crate::config::LoadedConfig;
 use crate::error::{AppError, AppResult};
+use crate::settings::DeviceSettings;
 
 /// An authenticated session: open encrypted database plus derived keys.
 /// Lives from first successful login until the process exits.
@@ -36,8 +37,12 @@ pub struct WsHandle {
 }
 
 impl WsHandle {
-    /// Fire-and-forget send; the frame is dropped if the task is gone,
-    /// which only happens during shutdown.
+    pub fn is_connected(&self) -> bool {
+        self.connected.load(Ordering::SeqCst)
+    }
+
+    /// Fire-and-forget send. A frame sent while offline is dropped on the next
+    /// connection; whatever matters is kept in the database and sent again.
     pub fn send(&self, frame: ClientFrame) {
         let _ = self.tx.send(frame);
     }
@@ -52,9 +57,18 @@ pub struct AppState {
     pub presence: Mutex<PresenceState>,
     /// Last known presence of the peer (live, in-memory).
     pub peer_presence: Mutex<PresenceState>,
-    /// Device-local notification toggle (see notifications.rs). Cached here so
-    /// the hot path can check it without touching disk; defaults to enabled.
-    pub notify_pref: AtomicBool,
+    /// Settings of this device (see settings.rs), cached so the hot path does
+    /// not touch the disk.
+    pub settings: Mutex<DeviceSettings>,
+    /// Whether the window has the keyboard focus. Without it nobody is reading,
+    /// even if the chat is open.
+    pub window_focused: AtomicBool,
+    /// The relay run we are connected to (see `ServerFrame::Welcome`).
+    pub relay_id: Mutex<Option<String>>,
+    /// Signalled when the setup screen has written an account.
+    pub config_ready: Notify,
+    /// Folder of the last file this app saved, for "Show in folder".
+    pub last_saved: Mutex<Option<std::path::PathBuf>>,
     /// Stable per-install device id sent to the relay (see device.rs). Resolved
     /// once at startup; empty until then.
     pub device_id: Mutex<String>,
@@ -68,7 +82,11 @@ impl AppState {
             ws: Mutex::new(None),
             presence: Mutex::new(PresenceState::TerminalOpen),
             peer_presence: Mutex::new(PresenceState::Offline),
-            notify_pref: AtomicBool::new(true),
+            settings: Mutex::new(DeviceSettings::default()),
+            window_focused: AtomicBool::new(false),
+            relay_id: Mutex::new(None),
+            config_ready: Notify::new(),
+            last_saved: Mutex::new(None),
             device_id: Mutex::new(String::new()),
         }
     }
@@ -117,13 +135,14 @@ impl AppState {
         *self.peer_presence.lock().expect("state lock") = state;
     }
 
-    /// Whether desktop notifications are enabled on this device.
-    pub fn notifications_enabled(&self) -> bool {
-        self.notify_pref.load(Ordering::Relaxed)
+    /// The chat is open in a window that is in use, so new messages are read.
+    pub fn is_reading(&self) -> bool {
+        self.local_presence() == PresenceState::ChatActive
+            && self.window_focused.load(Ordering::SeqCst)
     }
 
-    pub fn set_notifications_enabled(&self, enabled: bool) {
-        self.notify_pref.store(enabled, Ordering::Relaxed);
+    pub fn device_settings(&self) -> DeviceSettings {
+        *self.settings.lock().expect("state lock")
     }
 }
 

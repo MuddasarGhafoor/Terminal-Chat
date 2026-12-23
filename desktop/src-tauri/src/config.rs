@@ -9,14 +9,14 @@
 //!
 //! Resolution order for the directory:
 //! 1. `$TERMINALCHAT_CONFIG_DIR` (tried verbatim, relative to the working
-//!    directory, and relative to its parent — so `config/alpha` works from
+//!    directory, and relative to its parent - so `config/alpha` works from
 //!    both the repository root and `src-tauri/` during `tauri dev`).
-//! 2. `<resource_dir>/bundled-config` — the per-user config baked into the
+//! 2. `<resource_dir>/bundled-config` - the per-user config baked into the
 //!    installer at build time by `scripts/build-all.mjs`. This is what makes a
 //!    distributed app "just work": the user (alpha or beta) is decided when the
 //!    installer is built, so nothing has to be copied after installation.
 //! 3. The OS per-app config directory (e.g. `%APPDATA%/com.terminalchat.desktop`)
-//!    — a manual fallback for advanced/dev setups.
+//!    - written by the first-run setup screen.
 
 use std::path::PathBuf;
 
@@ -180,30 +180,13 @@ fn resolve_config_dir(app: &AppHandle) -> AppResult<PathBuf> {
     Ok(dir)
 }
 
-/// Load and validate both configuration files.
-pub fn load(app: &AppHandle) -> AppResult<LoadedConfig> {
-    let dir = resolve_config_dir(app)?;
-
-    let config_path = dir.join(APP_CONFIG_FILE);
-    let raw = std::fs::read_to_string(&config_path).map_err(|e| {
-        AppError::Config(format!(
-            "cannot read {} ({e}); provision it with terminalchat-keytool",
-            config_path.display()
-        ))
-    })?;
-    let config: AppConfig = serde_json::from_str(&raw)
-        .map_err(|e| AppError::Config(format!("invalid {}: {e}", config_path.display())))?;
+/// Parse and cross-check the two files.
+fn parse(raw_config: &str, raw_identity: &str, dir: PathBuf) -> AppResult<LoadedConfig> {
+    let config: AppConfig = serde_json::from_str(raw_config)
+        .map_err(|e| AppError::Config(format!("invalid {APP_CONFIG_FILE}: {e}")))?;
     config.validate()?;
-
-    let identity_path = dir.join(IDENTITY_FILE);
-    let raw = std::fs::read_to_string(&identity_path).map_err(|e| {
-        AppError::Config(format!(
-            "cannot read {} ({e}); provision it with terminalchat-keytool",
-            identity_path.display()
-        ))
-    })?;
-    let identity: IdentityFile = serde_json::from_str(&raw)
-        .map_err(|e| AppError::Config(format!("invalid {}: {e}", identity_path.display())))?;
+    let identity: IdentityFile = serde_json::from_str(raw_identity)
+        .map_err(|e| AppError::Config(format!("invalid {IDENTITY_FILE}: {e}")))?;
 
     if identity.username != config.local_username {
         return Err(AppError::Config(format!(
@@ -216,6 +199,48 @@ pub fn load(app: &AppHandle) -> AppResult<LoadedConfig> {
             "identity.json public key does not match the local user's key in app.config.json".into(),
         ));
     }
-
     Ok(LoadedConfig { config, identity, dir })
+}
+
+/// Load and validate both configuration files.
+pub fn load(app: &AppHandle) -> AppResult<LoadedConfig> {
+    let dir = resolve_config_dir(app)?;
+    let read = |name: &str| {
+        let path = dir.join(name);
+        std::fs::read_to_string(&path)
+            .map_err(|e| AppError::Config(format!("cannot read {} ({e})", path.display())))
+    };
+    let (raw_config, raw_identity) = (read(APP_CONFIG_FILE)?, read(IDENTITY_FILE)?);
+    parse(&raw_config, &raw_identity, dir)
+}
+
+/// True for a fresh install: no account anywhere, so the setup screen is shown.
+/// A broken or half-present configuration is an error instead, never something
+/// to overwrite.
+pub fn needs_setup(app: &AppHandle) -> bool {
+    std::env::var_os("TERMINALCHAT_CONFIG_DIR").is_none()
+        && resolve_config_dir(app)
+            .map(|dir| !dir.join(APP_CONFIG_FILE).exists() && !dir.join(IDENTITY_FILE).exists())
+            .unwrap_or(false)
+}
+
+/// Check a new account and write it to the per-user config directory.
+pub fn install(app: &AppHandle, raw_config: &str, raw_identity: &str) -> AppResult<LoadedConfig> {
+    if !needs_setup(app) {
+        return Err(AppError::Config("this app already has an account".into()));
+    }
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| AppError::Config(format!("cannot resolve app config directory: {e}")))?;
+    let loaded = parse(raw_config, raw_identity, dir.clone())?;
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join(IDENTITY_FILE), raw_identity)?;
+    std::fs::write(dir.join(APP_CONFIG_FILE), raw_config)?;
+    Ok(loaded)
+}
+
+#[cfg(test)]
+pub fn parse_for_test(raw_config: &str, raw_identity: &str) -> AppResult<LoadedConfig> {
+    parse(raw_config, raw_identity, PathBuf::new())
 }

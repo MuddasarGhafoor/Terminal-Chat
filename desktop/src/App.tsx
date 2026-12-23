@@ -1,43 +1,58 @@
 // Root component and application state machine.
 //
 // Modes: terminal (idle) -> auth (chord pressed) -> chat.
-// Authentication opens the chat interface immediately — there is no loading /
-// animation step after a successful sign-in. From chat, the same chord (or the
-// terminal button in the top bar) returns instantly to terminal, but the
-// underlying session and websocket stay alive so messages keep flowing and
-// presence is accurate.
+// Authentication opens the chat immediately. From the chat, the chord, the
+// terminal button, closing the window or being idle returns to the terminal,
+// but the session and websocket stay alive so messages keep flowing.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, on } from "./api";
+import { useIdle } from "./hooks/useIdle";
 import { useToggleShortcut } from "./hooks/useToggleShortcut";
 import type { Bootstrap, LoginResult, Theme } from "./types";
 import { Terminal } from "./components/Terminal";
 import { AuthPrompt } from "./components/AuthPrompt";
 import { Chat } from "./components/Chat";
+import { Setup } from "./components/Setup";
 
 type Mode = "terminal" | "auth" | "chat";
+
+const DEFAULT_AUTO_LOCK_MINUTES = 5;
 
 export function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [mode, setMode] = useState<Mode>("terminal");
   const [session, setSession] = useState<LoginResult | null>(null);
   const [theme, setTheme] = useState<Theme>("dark");
+  const [autoLock, setAutoLock] = useState(DEFAULT_AUTO_LOCK_MINUTES);
+  const [showSetup, setShowSetup] = useState(false);
+
+  // Text that was not sent yet, kept while the chat is locked.
+  const draftRef = useRef("");
 
   // Track mode without stale closures inside the shortcut callback.
   const modeRef = useRef<Mode>(mode);
   modeRef.current = mode;
 
-  // Load bootstrap info once.
-  useEffect(() => {
-    api.getBootstrap().then(setBootstrap).catch(() => {
+  const loadBootstrap = useCallback(async () => {
+    try {
+      const info = await api.getBootstrap();
+      setBootstrap(info);
+      if (info.needsSetup) setShowSetup(true);
+    } catch {
       setBootstrap({
         configured: false,
+        needsSetup: false,
         configError: "Failed to contact application backend.",
         shortcutRegistered: false,
         appVersion: "1.0.0",
       });
-    });
+    }
   }, []);
+
+  useEffect(() => {
+    void loadBootstrap();
+  }, [loadBootstrap]);
 
   // Apply the theme to the document root.
   useEffect(() => {
@@ -53,23 +68,32 @@ export function App() {
     });
   }, [mode, bootstrap?.configured]);
 
+  // Instant return to the terminal. No confirmation, no animation.
+  const lock = useCallback(() => setMode("terminal"), []);
+
+  useEffect(() => {
+    const unlisten = on.lock(lock);
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, [lock]);
+
+  useIdle(mode === "chat", autoLock, lock);
+
   // The mode-toggle chord.
   const handleToggle = useCallback(() => {
-    const current = modeRef.current;
-    if (current === "chat") {
-      // Instant return to terminal. No confirmation, no animation.
-      setMode("terminal");
-    } else if (current === "terminal") {
-      // Ask for authentication. If we already authenticated this run, the
-      // AuthPrompt still requires the password (gates the transition), but a
-      // success reuses the live session.
-      setMode("auth");
+    if (modeRef.current === "chat") {
+      lock();
+      return;
     }
-    // In "auth", the chord is ignored (mid-transition).
-  }, []);
+    // Ask for the password, also when the session from earlier is still alive.
+    // The window may be hidden in the tray.
+    setMode("auth");
+    void api.showWindow().catch(() => undefined);
+  }, [lock]);
 
   useToggleShortcut(
-    Boolean(bootstrap?.configured),
+    Boolean(bootstrap?.configured) && !showSetup,
     Boolean(bootstrap?.shortcutRegistered),
     handleToggle
   );
@@ -77,23 +101,28 @@ export function App() {
   const handleAuthenticated = useCallback((result: LoginResult) => {
     setSession(result);
     if (result.theme) setTheme(result.theme);
-    // Open the chat interface immediately — no post-auth animation/loader.
+    api
+      .getSetting("auto_lock_minutes")
+      .then((value) => {
+        const minutes = Number(value ?? DEFAULT_AUTO_LOCK_MINUTES);
+        if (Number.isFinite(minutes)) setAutoLock(minutes);
+      })
+      .catch(() => undefined);
     setMode("chat");
-  }, []);
-
-  const handleAuthCancel = useCallback(() => {
-    setMode("terminal");
-  }, []);
-
-  // Leave chat and return to the terminal (top-bar terminal button / chord).
-  const handleExitToTerminal = useCallback(() => {
-    setMode("terminal");
   }, []);
 
   const handleThemeChange = useCallback((next: Theme) => {
     setTheme(next);
     void api.setSetting("theme", next).catch(() => undefined);
   }, []);
+
+  const handleAutoLockChange = useCallback((minutes: number) => {
+    setAutoLock(minutes);
+    void api.setSetting("auto_lock_minutes", String(minutes)).catch(() => undefined);
+  }, []);
+
+  const configError =
+    bootstrap && !bootstrap.configured && !bootstrap.needsSetup ? bootstrap.configError : null;
 
   return (
     <div className="app-root">
@@ -102,21 +131,23 @@ export function App() {
           hidden underneath the other modes. */}
       <Terminal
         hidden={mode === "chat"}
-        dimmed={mode === "auth"}
-        configError={bootstrap && !bootstrap.configured ? bootstrap.configError : null}
-        appVersion={bootstrap?.appVersion ?? "1.0.0"}
+        dimmed={mode === "auth" || showSetup}
+        configError={configError}
       />
 
-      {mode === "auth" && (
-        <AuthPrompt onAuthenticated={handleAuthenticated} onCancel={handleAuthCancel} />
-      )}
+      {showSetup && <Setup onAccountReady={loadBootstrap} onClose={() => setShowSetup(false)} />}
+
+      {mode === "auth" && <AuthPrompt onAuthenticated={handleAuthenticated} onCancel={lock} />}
 
       {mode === "chat" && session && (
         <Chat
           session={session}
           theme={theme}
+          autoLock={autoLock}
+          draftRef={draftRef}
           onThemeChange={handleThemeChange}
-          onExit={handleExitToTerminal}
+          onAutoLockChange={handleAutoLockChange}
+          onExit={lock}
         />
       )}
     </div>

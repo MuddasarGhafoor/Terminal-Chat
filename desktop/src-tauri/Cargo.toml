@@ -17,10 +17,14 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 terminalchat-proto = { path = "../../proto" }
-tauri = { version = "2", features = [] }
+terminalchat-provision = { path = "../../provision" }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-window-state = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-opener = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -43,4 +47,5 @@ base64 = { workspace = true }
 hex = { workspace = true }
 uuid = { workspace = true }
 zeroize = { workspace = true }
+anyhow = { workspace = true }
 rusqlite = { version = "0.32", features = ["bundled"] }

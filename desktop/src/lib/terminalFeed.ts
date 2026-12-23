@@ -3,7 +3,7 @@
 // The terminal is the application's resting state, so it must look alive and
 // non-repetitive "forever". Rather than cycling a fixed list, every line is
 // assembled from randomized verbs, subjects, statuses, hex ids, durations and
-// occasional multi-frame progress bars — yielding effectively unbounded,
+// occasional multi-frame progress bars - yielding effectively unbounded,
 // realistic Linux-console output.
 
 export type TerminalLineKind = "info" | "ok" | "warn" | "error" | "progress" | "muted";
@@ -44,7 +44,7 @@ const VERBS = [
 
 const SUBJECTS = [
   "secure modules",
-  "communication package",
+  "runtime package",
   "relay connection",
   "secure runtime",
   "encrypted storage",
@@ -58,12 +58,12 @@ const SUBJECTS = [
   "key material",
   "transport layer",
   "handshake table",
-  "message buffer",
+  "page buffer",
   "cipher suite",
   "checksum database",
   "network descriptors",
   "temporary cache",
-  "peer directory",
+  "service directory",
   "entropy pool",
   "certificate chain",
   "socket registry",
@@ -112,7 +112,7 @@ const PROCESSING = [
   "Reconciling session state",
   "Applying delta update",
   "Rebuilding secure index",
-  "Sealing message envelope",
+  "Sealing archive segment",
   "Committing journal segment",
 ];
 
@@ -146,7 +146,7 @@ export function progressBar(percent: number, width = 24): string {
 }
 
 /** The single fixed banner shown once at the very top. */
-export const BANNER = "user@terminalchat:~$ TerminalChat v1.0";
+export const BANNER = "user@localhost:~$ journalctl --follow";
 
 /** Build the next random terminal line. */
 export function makeLine(): TerminalLine {
@@ -220,27 +220,27 @@ export function progressFrameDelay(): number {
   return randInt(45, 150);
 }
 
-/** Next progress increment (percent) — uneven so it never looks mechanical. */
+/** Next progress increment (percent) - uneven so it never looks mechanical. */
 export function progressIncrement(): number {
   return randInt(3, 13);
 }
 
 export const BOOT_SEQUENCE: readonly BootStep[] = [
   { type: "line", kind: "muted", text: "BIOS check ... ok", pause: 260 },
-  { type: "line", kind: "muted", text: "Loading kernel 6.9.4-terminalchat ..." },
+  { type: "line", kind: "muted", text: "Loading kernel 6.9.4-generic ..." },
   { type: "line", kind: "ok", text: "[  OK  ] Reached target Basic System." },
   { type: "line", kind: "info", text: "Bringing up secure runtime environment ..." },
   { type: "progress", label: "Initializing cryptographic provider", done: "cryptographic provider ready." },
   { type: "line", kind: "ok", text: "[  OK  ] Mounted encrypted storage volume." },
   { type: "line", kind: "info", text: "Updating package index from secure mirror ..." },
-  { type: "progress", label: "Downloading communication package", done: "communication package downloaded." },
-  { type: "progress", label: "Installing secure messaging modules", done: "modules installed." },
+  { type: "progress", label: "Downloading runtime package", done: "runtime package downloaded." },
+  { type: "progress", label: "Installing secure kernel modules", done: "modules installed." },
   { type: "line", kind: "muted", text: "Resolving relay endpoints ..." },
   { type: "line", kind: "ok", text: "[  OK  ] Relay signature verified." },
   { type: "progress", label: "Updating transport layer", done: "transport layer up to date." },
   { type: "line", kind: "info", text: "Deriving session parameters ..." },
-  { type: "progress", label: "Initializing message store", done: "message store initialized." },
+  { type: "progress", label: "Initializing journal store", done: "journal store initialized." },
   { type: "line", kind: "ok", text: "[  OK  ] Started websocket tunnel service." },
   { type: "line", kind: "ok", text: "[  OK  ] Reached target Secure Multi-User System." },
-  { type: "line", kind: "muted", text: "Starting TerminalChat session daemon ..." },
+  { type: "line", kind: "muted", text: "Starting user session daemon ..." },
 ];

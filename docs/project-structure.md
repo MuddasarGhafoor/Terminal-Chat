@@ -1,14 +1,14 @@
-# Project structure — a map for making changes
+# Project structure - a map for making changes
 
 This file is the **developer's map** of the repository: what every folder and key
-file is for, and — most usefully — **"if I want to change X, which file do I
+file is for, and - most usefully - **"if I want to change X, which file do I
 edit?"** It complements the concept docs ([architecture](architecture.md),
 [desktop](desktop.md), [mobile](mobile.md), [relay-server](relay-server.md)) and
 the action docs ([setup](setup.md), [commands](commands.md)).
 
 > One-line mental model: **`shared/` + `proto/` define the wire protocol; the
 > desktop (Rust+React) and mobile (React Native) clients each implement it; the
-> `relay-server/` just forwards ciphertext; `keytool/` mints the two users;
+> `relay-server/` just forwards ciphertext; `provision/` mints the two users;
 > `scripts/` glues it all into one build.**
 
 ---
@@ -20,9 +20,9 @@ terminal-chat/
 ├── README.md              # what the project is + the four-app build
 ├── GUIDE.md               # which doc to read, in order
 ├── package.json           # root pnpm scripts (setup:demo, relay, dev:setup, build:all, …)
-├── Cargo.toml             # Rust workspace (desktop backend, relay, keytool, proto)
-├── Cargo.lock             # pinned Rust deps — COMMIT
-├── pnpm-lock.yaml         # pinned JS deps — COMMIT
+├── Cargo.toml             # Rust workspace (desktop backend, relay, keytool, provision, proto)
+├── Cargo.lock             # pinned Rust deps - COMMIT
+├── pnpm-lock.yaml         # pinned JS deps - COMMIT
 ├── Dockerfile / fly.toml  # relay cloud deployment (Fly.io)
 ├── .env.example           # optional env template (safe to commit)
 │
@@ -30,18 +30,19 @@ terminal-chat/
 ├── mobile/                # ← the mobile app (React Native, Android)
 ├── relay-server/          # ← the zero-knowledge relay (Rust)
 ├── keytool/               # ← CLI that generates the two users' credentials (Rust)
+├── provision/             # ← creates the two users; used by keytool and the desktop setup screen (Rust)
 ├── proto/                 # ← the wire protocol as Rust types (shared by relay + desktop)
 ├── shared/                # ← the wire protocol + message logic as TypeScript (desktop + mobile)
 ├── scripts/               # ← build/provision automation (build-all, dev-setup, provision-mobile)
 ├── config/                # ← GENERATED per-user secrets (git-ignored, keep private)
 ├── docs/                  # ← all documentation
 │
-├── node_modules/ target/ dist-apps/ …   # GENERATED — safe to delete, all git-ignored
+├── node_modules/ target/ dist-apps/ …   # GENERATED - safe to delete, all git-ignored
 ```
 
 ---
 
-## Desktop app — `desktop/`
+## Desktop app - `desktop/`
 
 A Tauri 2 app. Two halves that talk over Tauri IPC.
 
@@ -50,18 +51,18 @@ desktop/
 ├── package.json           # desktop scripts: dev, build, dev:user-a/-b, build:app
 ├── vite.config.ts         # frontend bundler config (dev server is fixed to port 1420)
 ├── index.html             # frontend entry HTML
-├── src/                   # ── FRONTEND (React + TypeScript) — UI only, no network/keys
+├── src/                   # ── FRONTEND (React + TypeScript) - UI only, no network/keys
 │   ├── main.tsx           #   React entry
 │   ├── App.tsx            #   mode state machine: terminal → auth → chat
 │   ├── api.ts             #   the ONLY bridge to the backend (invoke commands, listen to events)
-│   ├── components/        #   Terminal, AuthPrompt, Chat, TopBar, MessageList, Composer, EmojiPicker
+│   ├── components/        #   Terminal, AuthPrompt, Setup, Chat, TopBar, MessageList, Composer, dialogs, …
 │   ├── hooks/             #   React hooks
 │   ├── lib/               #   small frontend helpers
 │   ├── styles/            #   CSS (the color palette mobile mirrors)
 │   └── types.ts           #   frontend types
 │
-└── src-tauri/             # ── BACKEND (Rust) — owns config, crypto, DB, relay, notifications
-    ├── Cargo.toml         #   backend deps (incl. rustls `ring` provider — see lib.rs)
+└── src-tauri/             # ── BACKEND (Rust) - owns config, crypto, DB, relay, notifications
+    ├── Cargo.toml         #   backend deps (incl. rustls `ring` provider - see lib.rs)
     ├── tauri.conf.json    #   window size, identifier, bundle/icon config, CSP
     ├── icons/             #   app icons
     ├── bundled-config/    #   (build-time) a user's config is staged here and bundled into the installer
@@ -74,22 +75,27 @@ desktop/
         ├── db.rs          #   encrypted SQLite schema + queries (content sealed before write)
         ├── ws_client.rs   #   relay WebSocket client: connect/backoff, fan-out, receipts, acks
         ├── device.rs      #   stable per-install device id (for store-and-forward)
-        ├── notifications.rs#  content-free notifications + on/off toggle
+        ├── control.rs     #   edits and deletions inside the encrypted content
+        ├── setup.rs       #   first-run setup (create both accounts / read a setup file)
+        ├── backup.rs      #   encrypted backup file
+        ├── window.rs      #   show/hide the window, tray icon
+        ├── settings.rs    #   settings of this device
+        ├── notifications.rs#  content-free notifications
         ├── shortcut.rs    #   global Ctrl+Shift+Space ×3 detection (+ in-window fallback)
         ├── state.rs       #   in-memory app state (session, relay handle, presence, prefs)
         └── error.rs       #   error types
 ```
 
 **Where do I change…**
-- **How the chat/login/terminal looks or behaves (UI):** `desktop/src/` — `components/` + `App.tsx`. Nothing here touches the network or keys directly; it all goes through `api.ts`.
+- **How the chat/login/terminal looks or behaves (UI):** `desktop/src/` - `components/` + `App.tsx`. Nothing here touches the network or keys directly; it all goes through `api.ts`.
 - **What the backend can do (a new IPC action):** add a command in `commands.rs`, register it in the `invoke_handler!` list in `lib.rs`, then call it from `api.ts`.
 - **Relay/connection behavior (reconnect, framing, presence):** `ws_client.rs`.
-- **Crypto or DB format:** `crypto.rs` / `db.rs` — **must stay byte-compatible with mobile's `core/crypto.ts` / `core/db.ts`** or the two clients stop interoperating.
+- **Crypto or DB format:** `crypto.rs` / `db.rs` - **must stay byte-compatible with mobile's `core/crypto.ts` / `core/db.ts`** or the two clients stop interoperating.
 - **Window size, app name, icon, bundle identifier:** `tauri.conf.json`.
 
 ---
 
-## Mobile app — `mobile/`
+## Mobile app - `mobile/`
 
 A React Native (Android) app. Because it can't run the desktop's Rust backend, it
 re-implements the same primitives in TypeScript under `core/`, with parameters
@@ -107,9 +113,9 @@ mobile/
     ├── core/              #   the "backend", in TypeScript:
     │   ├── session.ts     #     the heart: ties config/crypto/db/relay/notifications together
     │   ├── config.ts      #     loads the bundled config
-    │   ├── crypto.ts      #     @noble/* + native Argon2id — mirrors desktop crypto.rs
+    │   ├── crypto.ts      #     @noble/* + native Argon2id - mirrors desktop crypto.rs
     │   ├── db.ts          #     op-sqlite, same schema + sealing as desktop db.rs
-    │   ├── relay.ts       #     relay WebSocket client — mirrors ws_client.rs
+    │   ├── relay.ts       #     relay WebSocket client - mirrors ws_client.rs
     │   ├── notifications.ts#     content-free local notifications + Bell toggle
     │   └── prefs.ts       #     local device prefs (theme, notify)
     ├── components/        #   Terminal, AuthPrompt, Chat, TopBar, MessageList, … (mirror desktop)
@@ -121,22 +127,22 @@ mobile/
 **Where do I change…**
 - **Mobile UI:** `mobile/src/components/` + `App.tsx`.
 - **The reveal gesture:** `App.tsx` (`PanGestureHandler`, currently two-finger swipe down).
-- **Connection/crypto/DB:** `core/relay.ts` / `core/crypto.ts` / `core/db.ts` — keep parity with the desktop equivalents.
-- **Which user an APK is:** you don't edit `src/config/` by hand — `scripts/provision-mobile.mjs` (and `build:all`) copy the right `config/<user>/*` in.
+- **Connection/crypto/DB:** `core/relay.ts` / `core/crypto.ts` / `core/db.ts` - keep parity with the desktop equivalents.
+- **Which user an APK is:** you don't edit `src/config/` by hand - `scripts/provision-mobile.mjs` (and `build:all`) copy the right `config/<user>/*` in.
 
-> **Never switch mobile off pnpm's `hoisted` linker** (`mobile/pnpm-workspace.yaml`) — RN's Gradle build needs a flat `node_modules`.
+> **Never switch mobile off pnpm's `hoisted` linker** (`mobile/pnpm-workspace.yaml`) - RN's Gradle build needs a flat `node_modules`.
 
 ---
 
-## Shared protocol — `shared/` and `proto/`
+## Shared protocol - `shared/` and `proto/`
 
-The single source of truth for how clients talk. **Change these carefully — a
+The single source of truth for how clients talk. **Change these carefully - a
 change here affects desktop, mobile, and the relay at once.**
 
 ```
 shared/            # TypeScript, imported by BOTH desktop (@shared alias) and mobile
 ├── protocol.ts    #   wire frames (Hello, Message, ReadAck, presence, …)
-├── messageText.ts #   reply/emoji/link parsing (identical on both clients)
+├── messageText.ts #   reply/edit/delete/emoji/link parsing (identical on both clients)
 ├── types.ts       #   shared types
 └── index.ts       #   re-exports
 
@@ -149,7 +155,7 @@ If you add or change a wire frame, update **both** `shared/protocol.ts` **and**
 
 ---
 
-## Relay server — `relay-server/`
+## Relay server - `relay-server/`
 
 A small Rust WebSocket server. Zero-knowledge: it forwards ciphertext, never sees
 plaintext, usernames-as-content, or keys. In-RAM store-and-forward.
@@ -170,18 +176,18 @@ relay-server/src/
 
 ---
 
-## Credential tool — `keytool/`
+## Credential tool - `keytool/`
 
 ```
 keytool/src/main.rs   # generates the two users + relay token digests → config/
 ```
 
-Run via `pnpm setup:demo` (or `pnpm keytool -- …`). This is the **only** way users
-are created — there is no in-app registration.
+Run via `pnpm setup:demo` (or `pnpm keytool -- …`). The work itself is in
+`provision/src/lib.rs`, which the desktop app's first-run setup screen uses too.
 
 ---
 
-## Automation — `scripts/`
+## Automation - `scripts/`
 
 ```
 scripts/
@@ -199,15 +205,15 @@ If you rename the two users, also update the `USERS` array in `build-all.mjs`.
 
 | Path | What it is | Commit? | Safe to delete? |
 | --- | --- | --- | --- |
-| `config/` | **Secrets**: identities, relay tokens, password hashes | **No** (private) | **No** — back it up; it's the source of truth for every build |
-| `mobile/android/app/debug.keystore` | APK signing key (kept via `!debug.keystore`) | **Yes** | **No** — needed so rebuilt APKs stay update-compatible |
-| `desktop/src-tauri/bundled-config/*.json` | A user's config staged for the installer | No | Yes — regenerated by `build:all` |
-| `mobile/src/config/*.json` | Provisioned mobile config | No | Yes — regenerated by `provision-mobile` |
-| `dist-apps/` | The four finished installers/APKs | No | Yes — regenerated by `build:all` |
-| `target/` | Rust build output (**~14 GB**) | No | **Yes** — `cargo build` regenerates it |
-| `node_modules/` (root, desktop, mobile) | JS deps (~2 GB) | No | **Yes** — `pnpm install` regenerates |
-| `mobile/android/app/build`, `mobile/android/.gradle` | Android build output (~1 GB) | No | **Yes** — Gradle regenerates |
-| `desktop/dist`, `desktop/src-tauri/gen` | Frontend bundle + Tauri schemas | No | Yes — regenerated on build |
+| `config/` | **Secrets**: identities, relay tokens, password hashes | **No** (private) | **No** - back it up; it's the source of truth for every build |
+| `mobile/android/app/debug.keystore` | APK signing key (kept via `!debug.keystore`) | **Yes** | **No** - needed so rebuilt APKs stay update-compatible |
+| `desktop/src-tauri/bundled-config/*.json` | A user's config staged for the installer | No | Yes - regenerated by `build:all` |
+| `mobile/src/config/*.json` | Provisioned mobile config | No | Yes - regenerated by `provision-mobile` |
+| `dist-apps/` | The four finished installers/APKs | No | Yes - regenerated by `build:all` |
+| `target/` | Rust build output (**~14 GB**) | No | **Yes** - `cargo build` regenerates it |
+| `node_modules/` (root, desktop, mobile) | JS deps (~2 GB) | No | **Yes** - `pnpm install` regenerates |
+| `mobile/android/app/build`, `mobile/android/.gradle` | Android build output (~1 GB) | No | **Yes** - Gradle regenerates |
+| `desktop/dist`, `desktop/src-tauri/gen` | Frontend bundle + Tauri schemas | No | Yes - regenerated on build |
 
 Everything in the "Safe to delete" rows is already git-ignored, so deleting it only
-costs a recompile on the next build — nothing is lost.
+costs a recompile on the next build - nothing is lost.

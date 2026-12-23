@@ -1,12 +1,11 @@
 // Authentication overlay. Shown when the chord is pressed from terminal mode.
 //
-// TerminalChat has exactly two permanent, pre-provisioned users, so there is no
-// registration or first-run setup: the login screen always asks for a username
-// and password and verifies them against the backend identity (Argon2id). On
-// failure it shows a message and lets the user try again — never crashing.
+// It always asks for a username and password and verifies them against the
+// backend identity (Argon2id). The wording gives nothing away about what is
+// behind it.
 
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, errorText } from "../api";
 import type { LoginResult } from "../types";
 
 interface AuthPromptProps {
@@ -55,7 +54,7 @@ export function AuthPrompt({ onAuthenticated, onCancel }: AuthPromptProps) {
       onAuthenticated(result);
     } catch (err) {
       // The backend returns a single generic string for all auth failures.
-      setError(typeof err === "string" ? err : "Authentication failed.");
+      setError(errorText(err));
       setPassword("");
       setBusy(false);
     }
@@ -65,9 +64,9 @@ export function AuthPrompt({ onAuthenticated, onCancel }: AuthPromptProps) {
     <div className="auth-overlay" role="dialog" aria-modal="true" aria-label="Authentication">
       <form className="auth-box" onSubmit={submit}>
         <div className="auth-box__header">
-          <span className="auth-box__prompt">user@terminalchat:~$</span> access --chat
+          <span className="auth-box__prompt">user@localhost:~$</span> login
         </div>
-        <p className="auth-box__notice">Chat interface requested. Authentication required.</p>
+        <p className="auth-box__notice">Authentication required.</p>
 
         <label className="auth-field">
           <span className="auth-field__label">Username</span>

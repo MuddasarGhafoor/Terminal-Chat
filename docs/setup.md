@@ -1,7 +1,7 @@
 # Setup Guide
 
 The complete, step-by-step guide to taking this project from a fresh copy of the
-code to **four installed, working apps** — Alpha's desktop + phone and Beta's
+code to **four installed, working apps** - Alpha's desktop + phone and Beta's
 desktop + phone. It covers everything: installing tools, configuring the two
 users, running in development, deploying the relay, and building the installable
 apps.
@@ -25,7 +25,7 @@ pnpm build:all
 ```
 
 ...produces four ready-to-install apps in `dist-apps/`, each with its owner's
-identity and relay address already baked in — install and run, no configuration.
+identity and relay address already baked in - install and run, no configuration.
 Everything before that command is a **one-time** setup of tools and credentials.
 
 The order of this guide:
@@ -52,11 +52,11 @@ cd terminal-chat
 ```
 
 Open the same `terminal-chat/` folder in VS Code (`File → Open Folder`). Use the
-integrated terminal (`` Ctrl+` ``) — it opens at the repo root, which is where most
+integrated terminal (`` Ctrl+` ``) - it opens at the repo root, which is where most
 commands run.
 
 > The project is a monorepo: `desktop/` and `mobile/` are the two apps;
-> `relay-server/`, `keytool/`, `proto/` are Rust; `shared/` is common TypeScript.
+> `relay-server/`, `keytool/`, `provision/`, `proto/` are Rust; `shared/` is common TypeScript.
 > See [architecture.md](architecture.md).
 
 ---
@@ -64,7 +64,7 @@ commands run.
 ## 2. Install the prerequisites
 
 Install these once per machine. You do **not** need the Android tools if you only
-build the desktop app, and you do **not** need Fly if you only run locally — but
+build the desktop app, and you do **not** need Fly if you only run locally - but
 for the full "four apps" flow you need everything here.
 
 ### 2a. Node.js and pnpm (required for everything)
@@ -91,7 +91,7 @@ Follow <https://v2.tauri.app/start/prerequisites/> for your OS. In short:
 
 - **Windows:** the **Microsoft C++ Build Tools** (Desktop development with C++) and
   the **WebView2 runtime** (already on Windows 11).
-- **macOS:** Xcode Command Line Tools — `xcode-select --install`.
+- **macOS:** Xcode Command Line Tools - `xcode-select --install`.
 - **Linux:** `webkit2gtk-4.1`, `libayatana-appindicator3`, `librsvg2`, `patchelf`,
   `build-essential` (package names vary by distro).
 
@@ -133,7 +133,7 @@ Full reference: <https://reactnative.dev/docs/set-up-your-environment>.
 
 ## 3. Configure the two users
 
-There is **no in-app registration** — all credentials are generated once by the
+There is **no in-app registration** - all credentials are generated once by the
 **keytool**. This step creates both users, their keys, and the relay's token list.
 
 From the repo root:
@@ -161,7 +161,7 @@ config/
   pnpm setup:demo -- --relay-url wss://<your-app-name>.fly.dev --relay-bind 0.0.0.0:8080
   ```
 
-  You can also change the usernames and passwords here — see
+  You can also change the usernames and passwords here - see
   [commands.md](commands.md) for all keytool options. If you change usernames from
   `alpha`/`beta`, also update the two entries in `scripts/build-all.mjs`.
 
@@ -201,7 +201,8 @@ pnpm dev:user-b
 - `pnpm relay` starts the local relay (from `config/relay.config.json`).
 - `pnpm dev:user-a` runs the desktop app as **Alpha**; `dev:user-b` as **Beta**.
   Each sets `TERMINALCHAT_CONFIG_DIR` to the right `config/<user>/` folder and
-  opens a Tauri dev window with hot reload.
+  opens a Tauri dev window with hot reload. Start `dev:user-a` first and leave it
+  running: `dev:user-b` uses its dev server.
 - In each window: press **Ctrl + Shift + Space ×3**, then log in as `alpha` or
   `beta` with the password you chose in section 3. Send messages between the
   two windows.
@@ -259,8 +260,8 @@ pnpm provision:mobile alpha --relay-url ws://10.0.2.2:9443
 
 ## 5. Re-running in development after code changes
 
-After you change code — or after running `pnpm build:all`, which reinstalls
-dependencies and re-provisions the mobile config for the *last* user built — you
+After you change code - or after running `pnpm build:all`, which reinstalls
+dependencies and re-provisions the mobile config for the *last* user built - you
 often want a clean, runnable dev state again. One command does it:
 
 ```bash
@@ -292,8 +293,8 @@ cargo build --release        # rebuild all Rust crates
 
 ## 6. Deploy the relay to the cloud (always-on `wss://`)
 
-Skip this if you only run locally. For the two people to message any time — even
-when your PC is off — the relay must live on an always-on server reachable over a
+Skip this if you only run locally. For the two people to message any time - even
+when your PC is off - the relay must live on an always-on server reachable over a
 secure `wss://` URL. The repo already includes the three files that make this work:
 `Dockerfile`, `.dockerignore`, and `fly.toml` at the repo root. The recommended
 host is **Fly.io** (free tier is plenty for two users; it terminates TLS for you,
@@ -306,12 +307,12 @@ which the relay itself does not do).
   only). It sets `TERMINALCHAT_RELAY_BIND = "0.0.0.0:8080"` so the relay listens on
   the internal port Fly maps public `443` to.
 - The `Dockerfile` builds only the relay crate and bakes in
-  `config/relay.config.json` — which holds only token **digests**, so it is safe to
+  `config/relay.config.json` - which holds only token **digests**, so it is safe to
   ship.
 
 ### Steps (from the repo root)
 
-1. Make sure `config/relay.config.json` exists (section 3) — the deployed relay
+1. Make sure `config/relay.config.json` exists (section 3) - the deployed relay
    must use the *same* one your apps were provisioned against.
 2. Create the app (reuse the existing `fly.toml` when asked; pick a globally unique
    name and set it as `app = "..."` in `fly.toml`; decline any database):
@@ -337,7 +338,7 @@ which the relay itself does not do).
    ```
 
    You should see it listening on `0.0.0.0:8080`. Your relay is now at
-   `wss://<your-app-name>.fly.dev` (no port — `wss` uses 443).
+   `wss://<your-app-name>.fly.dev` (no port - `wss` uses 443).
 
 5. Point the apps at it. The simplest path is to regenerate config with the cloud
    URL and rebuild:
@@ -352,7 +353,7 @@ which the relay itself does not do).
 > **Updating the live relay later:** change code or `config/relay.config.json`,
 > then `fly deploy --remote-only` again. A redeploy restarts the process and clears
 > the in-RAM queue; clients re-send anything unacknowledged, so no messages are
-> lost. Do **not** add an HTTP health check — the relay is a raw WebSocket server
+> lost. Do **not** add an HTTP health check - the relay is a raw WebSocket server
 > and would be marked unhealthy. More detail in [relay-server.md](relay-server.md).
 
 ---
@@ -392,7 +393,7 @@ pnpm build:all:mobile         # just the two APKs
 pnpm build:all -- --user alpha # just Alpha's desktop + mobile
 ```
 
-> **Platform note.** Desktop installers are built **for the OS you build on** —
+> **Platform note.** Desktop installers are built **for the OS you build on** -
 > Tauri does not cross-compile. Build Windows installers on Windows, macOS on a
 > Mac, etc. The Android APKs build on any OS with the Android tools from section
 > 2d.
@@ -412,10 +413,10 @@ pnpm build:all -- --user alpha # just Alpha's desktop + mobile
    username/password.
 5. **Verify:** the top bar shows the other person **Online** once they are
    connected, and a sent message's ticks climb `✓ → ✓✓ → ✓✓✓`. Try having one
-   person online on both their desktop and phone at once — both receive messages,
+   person online on both their desktop and phone at once - both receive messages,
    and the other still sees them as a single "Online".
 
-That's it — the two people can now message privately across all four devices.
+That's it - the two people can now message privately across all four devices.
 
 ---
 
@@ -433,7 +434,7 @@ That's it — the two people can now message privately across all four devices.
 | "Authentication failed" from the relay | The deployed `relay.config.json` doesn't match the tokens the apps were built with. Redeploy the relay with the matching config. |
 | App won't connect over `wss://` | The URL must start with `wss://` and have **no** port; `force_https` blocks plain `ws://`. |
 | A red `config:` line in the terminal | The app has no valid config. For a built app, rebuild it (section 7); for dev, check `TERMINALCHAT_CONFIG_DIR` / run `pnpm setup:demo`. |
-| Forgot a password | There is no recovery by design — re-provision with the keytool and rebuild. |
+| Forgot a password | There is no recovery by design - re-provision with the keytool and rebuild. |
 
 For concepts behind any of this, see [architecture.md](architecture.md),
 [security.md](security.md), and [relay-server.md](relay-server.md). For the bare

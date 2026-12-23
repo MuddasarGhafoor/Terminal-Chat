@@ -10,7 +10,7 @@ interface Props {
 }
 
 // The login overlay always asks for a username + password (there are two
-// permanent, pre-provisioned users — no sign-up or setup). It is revealed only
+// permanent, pre-provisioned users - no sign-up or setup). It is revealed only
 // after the secret two-finger gesture.
 export function AuthPrompt({initialUsername, onAuthenticated, onCancel}: Props) {
   const [username, setUsername] = useState(initialUsername);
@@ -42,9 +42,9 @@ export function AuthPrompt({initialUsername, onAuthenticated, onCancel}: Props) 
       <View style={styles.overlay}>
         <View style={styles.box}>
           <Text style={styles.header}>
-            <Text style={styles.prompt}>user@terminalchat:~$</Text> access --chat
+            <Text style={styles.prompt}>user@localhost:~$</Text> login
           </Text>
-          <Text style={styles.notice}>Chat interface requested. Authentication required.</Text>
+          <Text style={styles.notice}>Authentication required.</Text>
 
           <Text style={styles.label}>USERNAME</Text>
           <TextInput

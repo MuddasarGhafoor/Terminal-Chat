@@ -3,7 +3,7 @@
 //! The relay uses this (sent in `Hello`) to hold a message until every one of a
 //! user's devices has stored it. It is a random UUID, NOT secret, persisted in
 //! a plain file next to the databases so it survives restarts. A user running
-//! the app on two machines gets two distinct ids — exactly what multi-device
+//! the app on two machines gets two distinct ids - exactly what multi-device
 //! store-and-forward needs.
 
 use std::path::PathBuf;

@@ -1,7 +1,7 @@
 # Relay server
 
-What the relay is, what it does, and — just as important — what it deliberately
-cannot do. This is a **concepts** document — no commands. To run or deploy it, see
+What the relay is, what it does, and - just as important - what it deliberately
+cannot do. This is a **concepts** document - no commands. To run or deploy it, see
 [setup.md](setup.md) and [commands.md](commands.md).
 
 ## What it is
@@ -26,14 +26,14 @@ off.
 | Which user/device a blob is addressed to | The conversation key |
 
 It authenticates each connection with a per-user **token**, but stores only the
-token's **SHA-256 digest** — so even if the relay host is fully compromised, no
+token's **SHA-256 digest** - so even if the relay host is fully compromised, no
 usable token and no message content is exposed.
 
 ## What it does
 
 - **Presence.** Tracks each user's connections and reports the peer's status
   (offline / terminal-open / chat-active). Because a user can have several devices,
-  presence is the **union** — online if *any* device is connected.
+  presence is the **union** - online if *any* device is connected.
 - **Fan-out and echo.** Delivers each message to *all* of the recipient's devices,
   and echoes it to the sender's *other* devices so a person's screens stay in sync.
 - **Store-and-forward.** Holds a message in memory until **every known device** of
@@ -45,10 +45,11 @@ usable token and no message content is exposed.
 
 ## What it does not do
 
-- It does **not** store anything on disk. All state — queued blobs, the
-  known-device set, presence — is in **RAM only**. A restart or redeploy clears it;
-  clients then re-send and re-store anything that was not yet acknowledged, so
-  nothing is lost end to end.
+- It does **not** store anything on disk. All state - queued blobs, the
+  known-device set, presence - is in **RAM only**. A restart or redeploy clears it.
+  The relay tells apps a random id for each run, so they notice a restart and send
+  everything unread again; nothing is lost end to end. (With an older relay that
+  sends no id, apps do this after every reconnect.)
 - It does **not** terminate TLS itself. The relay speaks plain WebSocket; a secure
   `wss://` link is provided by the hosting platform's edge (which terminates
   HTTPS/TLS and forwards to the relay's plain port). This is why the recommended
@@ -74,5 +75,5 @@ Running the relay on your own PC works, but only while that PC is on and reachab
 Hosting the tiny relay on a free, always-on platform (the project ships a
 `Dockerfile` and `fly.toml` for **Fly.io**) means both people can message any time.
 Because the relay is zero-knowledge, putting it in the cloud does not expose
-message content — it still only ever forwards ciphertext. The full deployment
+message content - it still only ever forwards ciphertext. The full deployment
 walkthrough is the *Deployment* section of [setup.md](setup.md).

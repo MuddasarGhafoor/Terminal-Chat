@@ -17,10 +17,15 @@ import type {PresenceState} from '@shared/types';
 
 const PING_INTERVAL_MS = 30_000;
 const MAX_BACKOFF_SECONDS = 30;
+/** Time for the connection and the handshake together. */
+const CONNECT_TIMEOUT_MS = 15_000;
 
 export interface RelayHandlers {
-  /** The socket authenticated: the relay accepted Hello and sent Welcome. */
-  onConnected(peerPresence: PresenceState): void;
+  /**
+   * The socket authenticated: the relay accepted Hello and sent Welcome.
+   * `relayId` names this run of the relay (older relays send none).
+   */
+  onConnected(peerPresence: PresenceState, relayId: string | null): void;
   /** The socket dropped (any reason). */
   onDisconnected(): void;
   /** Any post-welcome server frame (message, receipts, presence, notify…). */
@@ -35,10 +40,13 @@ export class RelayClient {
   private readonly handlers: RelayHandlers;
 
   private ws: WebSocket | null = null;
+  /** Welcomed by the relay; frames can be sent. */
   private connected = false;
   private stopped = true;
-  private welcomed = false;
   private attempt = 0;
+  /** Set by our ping, cleared by anything the relay sends. */
+  private awaitingReply = false;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -53,48 +61,37 @@ export class RelayClient {
     this.handlers = handlers;
   }
 
-  get isConnected(): boolean {
-    return this.connected;
-  }
-
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
     this.dial();
   }
 
-  stop(): void {
-    this.stopped = true;
-    this.clearTimers();
-    this.connected = false;
-    this.welcomed = false;
-    if (this.ws) {
-      this.ws.onopen = null;
-      this.ws.onmessage = null;
-      this.ws.onerror = null;
-      this.ws.onclose = null;
-      try {
-        this.ws.close();
-      } catch {
-        // ignore
-      }
-      this.ws = null;
-    }
+  /** Connect at once instead of waiting for the next attempt. */
+  retryNow(): void {
+    if (this.stopped || this.ws) return;
+    this.attempt = 0;
+    this.clearReconnect();
+    this.dial();
   }
 
-  /** Fire-and-forget frame send; dropped silently if the socket is not open. */
-  send(frame: ClientFrame): void {
-    if (this.ws && this.ws.readyState === 1 /* OPEN */) {
-      try {
-        this.ws.send(encodeClientFrame(frame));
-      } catch {
-        // the close handler will drive reconnection
-      }
+  /** Send a frame; returns false (and drops it) while not connected. */
+  send(frame: ClientFrame): boolean {
+    if (!this.connected || !this.ws) return false;
+    return this.write(this.ws, frame);
+  }
+
+  private write(socket: WebSocket, frame: ClientFrame): boolean {
+    if (socket.readyState !== 1 /* OPEN */) return false;
+    try {
+      socket.send(encodeClientFrame(frame));
+      return true;
+    } catch {
+      return false; // the close handler will drive reconnection
     }
   }
 
   private dial(): void {
-    this.welcomed = false;
     let socket: WebSocket;
     try {
       socket = new WebSocket(this.url);
@@ -103,9 +100,10 @@ export class RelayClient {
       return;
     }
     this.ws = socket;
+    this.connectTimer = setTimeout(() => this.drop(socket), CONNECT_TIMEOUT_MS);
 
     socket.onopen = () => {
-      this.send({
+      this.write(socket, {
         type: 'hello',
         version: PROTOCOL_VERSION,
         username: this.username,
@@ -115,57 +113,74 @@ export class RelayClient {
     };
 
     socket.onmessage = event => {
+      this.awaitingReply = false;
       const data = typeof event.data === 'string' ? event.data : '';
       const frame = parseServerFrame(data);
       if (!frame) return;
 
-      if (!this.welcomed) {
-        if (frame.type === 'welcome') {
-          this.welcomed = true;
-          this.connected = true;
-          this.attempt = 0;
-          this.startPing();
-          this.handlers.onConnected(frame.peer_presence);
-          return;
-        }
-        if (frame.type === 'error') {
-          // Auth/version failure: let the close handler back off and retry.
-          return;
-        }
+      if (this.connected) {
+        this.handlers.onFrame(frame);
+      } else if (frame.type === 'welcome') {
+        this.clearConnectTimer();
+        this.connected = true;
+        this.attempt = 0;
+        this.startPing();
+        this.handlers.onConnected(frame.peer_presence, frame.relay_id ?? null);
       }
-      this.handlers.onFrame(frame);
+      // Anything else before the welcome is an error: the relay closes the
+      // socket, and the close handler backs off and retries.
     };
 
     socket.onerror = () => {
       // onclose will follow and handle reconnection.
     };
 
-    socket.onclose = () => {
-      const wasConnected = this.connected;
+    socket.onclose = () => this.drop(socket);
+  }
+
+  /** Give up on a socket, closed or not, and plan the next attempt. */
+  private drop(socket: WebSocket): void {
+    if (this.ws !== socket) return;
+    this.ws = null;
+    this.clearConnectTimer();
+    this.stopPing();
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onerror = null;
+    socket.onclose = null;
+    try {
+      socket.close();
+    } catch {
+      // already closed
+    }
+    if (this.connected) {
       this.connected = false;
-      this.welcomed = false;
-      this.stopPing();
-      if (this.ws === socket) {
-        this.ws = null;
-      }
-      if (wasConnected) {
-        this.handlers.onDisconnected();
-      }
-      this.scheduleReconnect();
-    };
+      this.handlers.onDisconnected();
+    }
+    this.scheduleReconnect();
   }
 
   private scheduleReconnect(): void {
     if (this.stopped) return;
-    this.attempt = Math.min(this.attempt + 1, 6);
     const delaySeconds = Math.min(2 ** Math.min(this.attempt, 5), MAX_BACKOFF_SECONDS);
+    this.attempt += 1;
     this.clearReconnect();
     this.reconnectTimer = setTimeout(() => this.dial(), delaySeconds * 1000);
   }
 
   private startPing(): void {
     this.stopPing();
-    this.pingTimer = setInterval(() => this.send({type: 'ping'}), PING_INTERVAL_MS);
+    this.awaitingReply = false;
+    this.pingTimer = setInterval(() => {
+      // No answer to the last ping: the connection is dead although no error
+      // was reported.
+      if (this.awaitingReply && this.ws) {
+        this.drop(this.ws);
+        return;
+      }
+      this.awaitingReply = true;
+      this.send({type: 'ping'});
+    }, PING_INTERVAL_MS);
   }
 
   private stopPing(): void {
@@ -182,8 +197,10 @@ export class RelayClient {
     }
   }
 
-  private clearTimers(): void {
-    this.stopPing();
-    this.clearReconnect();
+  private clearConnectTimer(): void {
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
   }
 }

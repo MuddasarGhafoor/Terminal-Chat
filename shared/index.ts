@@ -1,4 +1,4 @@
-// @terminalchat/shared — framework-agnostic code shared by the desktop and
+// @terminalchat/shared - framework-agnostic code shared by the desktop and
 // mobile clients. Everything here is pure TypeScript (no React, no Node, no
 // Tauri, no React Native), so it can be imported unchanged by either app.
 //

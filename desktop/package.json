@@ -9,21 +9,21 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "dev:user-a": "cross-env TERMINALCHAT_CONFIG_DIR=../config/alpha tauri dev",
-    "dev:user-b": "cross-env TERMINALCHAT_CONFIG_DIR=../config/beta tauri dev",
+    "dev:user-a": "cross-env TERMINALCHAT_DEV_ID=com.terminalchat.dev-a TERMINALCHAT_CONFIG_DIR=../config/alpha tauri dev",
+    "dev:user-b": "cross-env TERMINALCHAT_DEV_ID=com.terminalchat.dev-b TERMINALCHAT_CONFIG_DIR=../config/beta cargo run --manifest-path src-tauri/Cargo.toml --no-default-features",
     "build:app": "tauri build"
   },
   "dependencies": {
     "@emoji-mart/data": "^1.2.1",
     "@emoji-mart/react": "^1.1.1",
-    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/api": "^2.13.0",
     "emoji-mart": "^5.6.0",
     "lucide-react": "^1.25.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.5.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/react": "^18.3.20",
     "@types/react-dom": "^18.3.6",
     "@vitejs/plugin-react": "^4.4.1",

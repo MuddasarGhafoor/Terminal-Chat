@@ -2,7 +2,7 @@
   "name": "terminalchat-mobile",
   "version": "1.0.0",
   "private": true,
-  "description": "TerminalChat mobile client (React Native) — a first-class TerminalChat client for phones.",
+  "description": "TerminalChat mobile client (React Native) - a first-class TerminalChat client for phones.",
   "scripts": {
     "android": "react-native run-android",
     "start": "react-native start",

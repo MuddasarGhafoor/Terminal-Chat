@@ -7,9 +7,11 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   Bootstrap,
   ConnectionEvent,
-  DevInfo,
+  DeviceOptions,
   LoginResult,
   Message,
+  MessagePage,
+  NewAccounts,
   PeerPresenceEvent,
   PeerStatus,
   PresenceState,
@@ -22,11 +24,26 @@ export const api = {
   login: (username: string, password: string) =>
     invoke<LoginResult>("login", { username, password }),
 
-  listMessages: () => invoke<Message[]>("list_messages"),
+  /** The newest messages, or the ones before `before`. */
+  listMessages: (limit: number, before?: Message) =>
+    invoke<MessagePage>("list_messages", {
+      limit,
+      beforeTimestamp: before?.timestamp ?? null,
+      beforeId: before?.id ?? null,
+    }),
+
+  getMessages: (ids: string[]) => invoke<Message[]>("get_messages", { ids }),
+
+  searchMessages: (query: string) => invoke<Message[]>("search_messages", { query }),
 
   sendMessage: (content: string) => invoke<Message>("send_message", { content }),
 
-  markRead: () => invoke<void>("mark_read"),
+  editMessage: (id: string, content: string) =>
+    invoke<Message>("edit_message", { id, content }),
+
+  /** Returns what is left to show, or null when the message is gone here. */
+  deleteMessage: (id: string, forEveryone: boolean) =>
+    invoke<Message | null>("delete_message", { id, forEveryone }),
 
   setPresence: (presence: PresenceState) => invoke<void>("set_presence", { presence }),
 
@@ -43,15 +60,45 @@ export const api = {
   setNotificationsEnabled: (enabled: boolean) =>
     invoke<void>("set_notifications_enabled", { enabled }),
 
-  getDevInfo: () => invoke<DevInfo>("get_dev_info"),
+  getDeviceOptions: () => invoke<DeviceOptions>("get_device_options"),
+
+  setCloseToTray: (enabled: boolean) => invoke<void>("set_close_to_tray", { enabled }),
+
+  setStartWithSystem: (enabled: boolean) => invoke<void>("set_start_with_system", { enabled }),
+
+  openLink: (url: string) => invoke<void>("open_link", { url }),
+
+  /** Save an encrypted backup; returns the path of the file. */
+  exportBackup: (password: string) => invoke<string>("export_backup", { password }),
+
+  /** Add the messages of a backup; returns how many were new. */
+  importBackup: (content: string, password: string) =>
+    invoke<number>("import_backup", { content, password }),
+
+  /** Show the last file this app saved in the file manager. */
+  showSavedFile: () => invoke<void>("show_saved_file"),
+
+  /** Create both accounts; returns the folder with the files to hand out. */
+  createAccounts: (accounts: NewAccounts) => invoke<string>("create_accounts", { accounts }),
+
+  importSetup: (content: string) => invoke<void>("import_setup", { content }),
+
+  showWindow: () => invoke<void>("show_window"),
 
   reportShortcutPress: () => invoke<void>("report_shortcut_press"),
 };
 
+/** The text of a failed command. The backend words these for the user. */
+export function errorText(err: unknown): string {
+  return typeof err === "string" ? err : "Something went wrong.";
+}
+
 /** Event channel names emitted by the Rust backend. */
 export const events = {
   TOGGLE_MODE: "tc:toggle-mode",
+  LOCK: "tc:lock",
   MESSAGE: "tc:message",
+  UPDATED: "tc:updated",
   STATUS: "tc:status",
   CONNECTION: "tc:connection",
   PEER_PRESENCE: "tc:peer-presence",
@@ -60,6 +107,13 @@ export const events = {
 export const on = {
   toggleMode: (cb: () => void): Promise<UnlistenFn> =>
     listen(events.TOGGLE_MODE, () => cb()),
+
+  /** The window was closed to the tray. */
+  lock: (cb: () => void): Promise<UnlistenFn> => listen(events.LOCK, () => cb()),
+
+  /** A stored message was edited or deleted. */
+  updated: (cb: (msg: Message) => void): Promise<UnlistenFn> =>
+    listen<Message>(events.UPDATED, (e) => cb(e.payload)),
 
   message: (cb: (msg: Message) => void): Promise<UnlistenFn> =>
     listen<Message>(events.MESSAGE, (e) => cb(e.payload)),

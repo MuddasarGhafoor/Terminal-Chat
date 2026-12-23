@@ -1,5 +1,5 @@
 //! Relay configuration: bind address and the exactly-two authorized users.
-//! The relay never stores raw tokens — only SHA-256 digests.
+//! The relay never stores raw tokens - only SHA-256 digests.
 
 use std::path::PathBuf;
 

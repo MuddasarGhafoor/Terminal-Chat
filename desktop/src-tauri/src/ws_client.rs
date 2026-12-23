@@ -5,8 +5,12 @@
 //! never surfaces as anything worse than "peer offline" in the UI.
 //!
 //! Incoming ciphertext is decrypted with the conversation key, sealed with
-//! the database key, stored, and only then acknowledged with `Stored` — the
+//! the database key, stored, and only then acknowledged with `Stored` - the
 //! relay deletes its copy the moment that ack arrives.
+//!
+//! Outgoing messages stay marked "needs sending" in the database until the
+//! relay accepts them. The relay keeps its queue in RAM, so after it restarts
+//! everything unread is sent once more; the other app ignores what it has.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -23,16 +27,20 @@ use terminalchat_proto::{
 };
 
 use crate::config::LoadedConfig;
+use crate::control;
 use crate::crypto;
 use crate::db;
 use crate::notifications;
-use crate::state::{AppState, WsHandle};
+use crate::state::{AppState, Session, WsHandle};
 
 pub const EVT_CONNECTION: &str = "tc:connection";
 pub const EVT_MESSAGE: &str = "tc:message";
+/// A stored message was edited or deleted.
+pub const EVT_UPDATED: &str = "tc:updated";
 pub const EVT_STATUS: &str = "tc:status";
 pub const EVT_PEER_PRESENCE: &str = "tc:peer-presence";
 
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 const MAX_BACKOFF_SECS: u64 = 30;
@@ -83,19 +91,20 @@ async fn run(
         let config = match app.state::<AppState>().loaded_config() {
             Ok(c) => c,
             Err(e) => {
-                warn!("websocket task idle, configuration unavailable: {e}");
-                tokio::time::sleep(Duration::from_secs(10)).await;
+                info!("relay client waiting for an account: {e}");
+                app.state::<AppState>().config_ready.notified().await;
                 continue;
             }
         };
 
-        match serve_connection(&app, &config, &mut rx, &connected).await {
-            Ok(()) => {
-                attempt = 0;
-            }
-            Err(e) => {
-                warn!("relay connection ended: {e}");
-            }
+        let result = serve_connection(&app, &config, &mut rx, &connected).await;
+        // A connection that worked starts the waiting times over.
+        if connected.load(Ordering::SeqCst) {
+            attempt = 0;
+        }
+        match result {
+            Ok(()) => return, // app shutting down
+            Err(e) => warn!("relay connection ended: {e}"),
         }
 
         // Connection is down: reflect it everywhere.
@@ -108,8 +117,8 @@ async fn run(
             PeerPresenceEvent { state: PresenceState::Offline.as_str(), last_seen: peer_last_seen(&app) },
         );
 
-        attempt = attempt.saturating_add(1);
         let delay = (1u64 << attempt.min(5)).min(MAX_BACKOFF_SECS);
+        attempt = attempt.saturating_add(1);
         tokio::time::sleep(Duration::from_secs(delay)).await;
     }
 }
@@ -122,9 +131,13 @@ async fn serve_connection(
     connected: &Arc<AtomicBool>,
 ) -> Result<(), String> {
     let url = &config.config.relay_url;
-    let (ws, _) = tokio_tungstenite::connect_async(url.as_str())
+    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url.as_str()))
         .await
-        .map_err(|e| format!("dial {url} failed: {e}"))?;
+        .map_err(|_| "connecting to the relay timed out".to_string())?
+        .map_err(|e| format!("connecting to the relay failed: {e}"))?;
+    // Frames left over from while we were offline are stale: messages are sent
+    // from the database, and presence is reported again below.
+    while rx.try_recv().is_ok() {}
     let (mut sink, mut stream) = ws.split();
 
     // Authenticate the socket.
@@ -149,10 +162,11 @@ async fn serve_connection(
         other => return Err(format!("unexpected handshake frame: {other:?}")),
     };
     match serde_json::from_str::<ServerFrame>(&welcome_text) {
-        Ok(ServerFrame::Welcome { peer_presence, .. }) => {
-            info!("relay connection established ({url})");
-            connected.store(true, Ordering::SeqCst);
+        Ok(ServerFrame::Welcome { peer_presence, relay_id, .. }) => {
+            info!("relay connection established");
             let state = app.state::<AppState>();
+            *state.relay_id.lock().expect("state lock") = relay_id;
+            connected.store(true, Ordering::SeqCst);
             state.set_peer_presence(peer_presence);
             let _ = app.emit(EVT_CONNECTION, ConnectionEvent { connected: true });
             let _ = app.emit(
@@ -165,13 +179,7 @@ async fn serve_connection(
             sink.send(WsMessage::Text(to_json(&ClientFrame::Presence { state: presence })))
                 .await
                 .map_err(|e| format!("presence send failed: {e}"))?;
-            let has_session = state.session.lock().expect("state lock").is_some();
-            if has_session {
-                sink.send(WsMessage::Text(to_json(&ClientFrame::Ready)))
-                    .await
-                    .map_err(|e| format!("ready send failed: {e}"))?;
-                flush_pending(app);
-            }
+            go_ready(app);
         }
         Ok(ServerFrame::Error { code, message }) => {
             // Auth/config problems retry slowly rather than hot-looping.
@@ -185,6 +193,9 @@ async fn serve_connection(
     // Main frame pump.
     let mut ping = tokio::time::interval(PING_INTERVAL);
     ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Set by our ping, cleared by anything the relay sends. Still set at the
+    // next ping means the connection is dead although no error was reported.
+    let mut awaiting_reply = false;
     loop {
         tokio::select! {
             outgoing = rx.recv() => {
@@ -203,6 +214,7 @@ async fn serve_connection(
                     Some(Err(e)) => return Err(format!("read error: {e}")),
                     Some(Ok(m)) => m,
                 };
+                awaiting_reply = false;
                 let text = match msg {
                     WsMessage::Text(t) => t,
                     WsMessage::Close(_) => return Err("relay sent close".into()),
@@ -219,6 +231,10 @@ async fn serve_connection(
                 }
             }
             _ = ping.tick() => {
+                if awaiting_reply {
+                    return Err("the relay stopped answering".into());
+                }
+                awaiting_reply = true;
                 sink.send(WsMessage::Text(to_json(&ClientFrame::Ping)))
                     .await
                     .map_err(|e| format!("ping failed: {e}"))?;
@@ -234,6 +250,12 @@ fn handle_server_frame(app: &AppHandle, frame: ServerFrame) -> Option<String> {
         ServerFrame::Welcome { .. } | ServerFrame::Pong => None,
 
         ServerFrame::Receipt { id } => {
+            if let Ok(session) = app.state::<AppState>().current_session() {
+                let conn = session.db.lock().expect("db lock");
+                if let Err(e) = db::mark_sent(&conn, &id) {
+                    warn!("cannot mark message as sent: {e}");
+                }
+            }
             apply_status_upgrade(app, vec![id], db::STATUS_SENT);
             None
         }
@@ -252,10 +274,7 @@ fn handle_server_frame(app: &AppHandle, frame: ServerFrame) -> Option<String> {
         }
 
         ServerFrame::Notify => {
-            let state = app.state::<AppState>();
-            if state.local_presence() != PresenceState::ChatActive && state.notifications_enabled() {
-                notifications::notify_activity(app);
-            }
+            notify_if_away(app);
             None
         }
 
@@ -307,8 +326,8 @@ fn apply_status_upgrade(app: &AppHandle, ids: Vec<String>, status: i64) {
 /// Decrypt, store, acknowledge and surface one relay `Message`.
 ///
 /// Two shapes arrive here:
-///   * `from == peer`  — a genuine incoming message from the other person.
-///   * `from == me`     — an *echo* of a message I sent from ANOTHER of my own
+///   * `from == peer`  - a genuine incoming message from the other person.
+///   * `from == me`     - an *echo* of a message I sent from ANOTHER of my own
 ///     devices (desktop + phone signed in as the same user). All my devices
 ///     share one keypair, so this device can decrypt it too; it is stored as
 ///     an OUTGOING message so both devices show the same history.
@@ -329,15 +348,6 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
     if !is_echo && from != session.peer_username {
         warn!("dropping message from unexpected sender {from:?}");
         return;
-    }
-
-    // Content-free notification for genuine incoming messages only (never for
-    // an echo of something I typed myself), and only when not in the chat.
-    if !is_echo
-        && state.local_presence() != PresenceState::ChatActive
-        && state.notifications_enabled()
-    {
-        notifications::notify_activity(app);
     }
 
     let ws = state.ws_handle();
@@ -365,93 +375,144 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
         }
     };
 
-    let in_chat = state.local_presence() == PresenceState::ChatActive;
+    // Edits and deletions are not something to read: they count as read as soon
+    // as they are stored, which also tells the sender they have arrived.
+    let is_control = control::is_control(&content);
+    let read_now = !is_echo && (is_control || state.is_reading());
     // An echo is already accepted+delivered by the relay, so it is at least
     // "sent"; its ticks are then upgraded by the same Delivered/Read receipts
     // the relay broadcasts to all of the sender's devices.
     let status = if is_echo { db::STATUS_SENT } else { db::STATUS_PENDING };
-    let inserted = {
+
+    let stored = (|| {
         let conn = session.db.lock().expect("db lock");
-        db::insert_message(
+        let is_new = db::insert_message(
             &conn,
             &session.db_key,
-            &envelope.id,
-            &from,
-            recipient,
-            &content,
-            envelope.sent_at,
-            status,
-            is_echo || in_chat,
-        )
-    };
-    match inserted {
-        Ok(is_new) => {
-            // Confirm storage for BOTH genuine messages and echoes: the relay
-            // holds each message until every device (including your other ones)
-            // has stored it, so every device that stores must acknowledge. Only
-            // a genuine incoming message gets a read receipt, and only when the
-            // chat is open — an echo is your own message.
-            if let Some(ws) = &ws {
-                ws.send(ClientFrame::Stored { ids: vec![envelope.id.clone()] });
-                if !is_echo && in_chat {
-                    ws.send(ClientFrame::ReadAck {
-                        to: from.clone(),
-                        ids: vec![envelope.id.clone()],
-                    });
-                }
-            }
-            if is_new {
-                let _ = app.emit(
-                    EVT_MESSAGE,
-                    db::MessageDto {
-                        id: envelope.id,
-                        direction: if is_echo { "out" } else { "in" }.into(),
-                        content,
-                        timestamp: envelope.sent_at,
-                        status,
-                    },
-                );
-            }
-        }
+            &db::NewMessage {
+                id: &envelope.id,
+                sender: &from,
+                recipient,
+                content: &content,
+                created_at: envelope.sent_at,
+                status,
+                read_acked: is_echo || read_now,
+                needs_send: false,
+            },
+        )?;
+        // A message we have read before was sent again because our receipt got
+        // lost, so repeat the receipt.
+        let acknowledge = read_now || (!is_echo && db::is_read_acked(&conn, &envelope.id)?);
+        let shown_id = match control::parse(&content) {
+            Some(change) => change.target().to_string(),
+            None => envelope.id.clone(),
+        };
+        let shown = db::get_message(&conn, &session.db_key, &session.username, &shown_id)?;
+        Ok::<_, crate::error::AppError>((is_new, acknowledge, shown))
+    })();
+    let (is_new, acknowledge, shown) = match stored {
+        Ok(result) => result,
         Err(e) => {
             // Storage failed: do NOT ack; the relay will redeliver later.
             warn!("failed to store incoming message {}: {e}", envelope.id);
+            return;
         }
+    };
+
+    // Confirm storage for BOTH genuine messages and echoes: the relay holds
+    // each message until every device (including your other ones) has stored it.
+    if let Some(ws) = &ws {
+        ws.send(ClientFrame::Stored { ids: vec![envelope.id.clone()] });
+        if acknowledge {
+            ws.send(ClientFrame::ReadAck { to: from, ids: vec![envelope.id] });
+        }
+    }
+    if !is_new {
+        return;
+    }
+    if !is_echo && !is_control {
+        notify_if_away(app);
+    }
+    if let Some(shown) = shown {
+        let _ = app.emit(if is_control { EVT_UPDATED } else { EVT_MESSAGE }, shown);
     }
 }
 
-/// Re-send every outgoing message the relay has not yet accepted.
-pub fn flush_pending(app: &AppHandle) {
+/// Show a content-free notification, unless the person is reading the chat.
+fn notify_if_away(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if !state.is_reading() && state.device_settings().notifications_enabled {
+        notifications::notify_activity(app);
+    }
+}
+
+/// Tell the relay this device can store messages, and hand it everything that
+/// is waiting. Called after login and after every reconnect; does nothing until
+/// both a session and a connection exist.
+pub fn go_ready(app: &AppHandle) {
     let state = app.state::<AppState>();
     let Ok(session) = state.current_session() else { return };
-    let Some(ws) = state.ws_handle() else { return };
+    let Some(ws) = state.ws_handle().filter(WsHandle::is_connected) else { return };
+    ws.send(ClientFrame::Ready);
 
-    let pending = {
+    let relay_id = state.relay_id.lock().expect("state lock").clone();
+    let unsent = (|| {
         let conn = session.db.lock().expect("db lock");
-        match db::pending_outgoing(&conn, &session.db_key, &session.username) {
-            Ok(p) => p,
-            Err(e) => {
-                warn!("cannot read pending messages: {e}");
-                return;
+        // An older relay sends no id, so every connection may be a new run.
+        if relay_id.is_none() || db::get_setting(&conn, "relay_id")? != relay_id {
+            db::resend_unread(&conn, &session.username)?;
+            db::set_setting(&conn, "relay_id", relay_id.as_deref().unwrap_or(""))?;
+        }
+        db::unsent(&conn, &session.db_key, &session.username)
+    })();
+    match unsent {
+        Ok(messages) => {
+            for m in messages {
+                send_envelope(&session, &ws, m.id, &m.content, m.created_at);
             }
         }
-    };
-    for (id, content, created_at) in pending {
-        let aad = crypto::transport_aad(&session.username, &session.peer_username, &id, created_at);
-        match crypto::aead_encrypt(&session.conv_key, content.as_bytes(), &aad) {
-            Ok((nonce, ciphertext)) => {
-                ws.send(ClientFrame::Send {
-                    to: session.peer_username.clone(),
-                    envelope: Envelope {
-                        id,
-                        nonce: crypto::b64_encode(&nonce),
-                        ciphertext: crypto::b64_encode(&ciphertext),
-                        sent_at: created_at,
-                    },
-                });
-            }
-            Err(e) => warn!("cannot re-encrypt pending message {id}: {e}"),
+        Err(e) => warn!("cannot read unsent messages: {e}"),
+    }
+    send_read_receipts(app);
+}
+
+/// Seal one message for the other person and hand it to the relay.
+pub fn send_envelope(session: &Session, ws: &WsHandle, id: String, content: &str, created_at: i64) {
+    let aad = crypto::transport_aad(&session.username, &session.peer_username, &id, created_at);
+    match crypto::aead_encrypt(&session.conv_key, content.as_bytes(), &aad) {
+        Ok((nonce, ciphertext)) => ws.send(ClientFrame::Send {
+            to: session.peer_username.clone(),
+            envelope: Envelope {
+                id,
+                nonce: crypto::b64_encode(&nonce),
+                ciphertext: crypto::b64_encode(&ciphertext),
+                sent_at: created_at,
+            },
+        }),
+        Err(e) => warn!("cannot encrypt message {id}: {e}"),
+    }
+}
+
+/// Send read receipts for everything on screen that has none yet. Nothing is
+/// marked while the person is away or the relay is unreachable; this runs again
+/// when either changes.
+pub fn send_read_receipts(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if !state.is_reading() {
+        return;
+    }
+    let Ok(session) = state.current_session() else { return };
+    let Some(ws) = state.ws_handle().filter(WsHandle::is_connected) else { return };
+    let conn = session.db.lock().expect("db lock");
+    let result = db::unacked_incoming_ids(&conn, &session.username).and_then(|ids| {
+        // The relay ignores receipts with more than 4096 ids.
+        for chunk in ids.chunks(1000) {
+            ws.send(ClientFrame::ReadAck { to: session.peer_username.clone(), ids: chunk.to_vec() });
         }
+        db::mark_read_acked(&conn, &ids)
+    });
+    if let Err(e) = result {
+        warn!("cannot send read receipts: {e}");
     }
 }
 

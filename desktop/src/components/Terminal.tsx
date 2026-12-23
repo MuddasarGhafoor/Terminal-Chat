@@ -8,7 +8,7 @@
 // cursor and randomized cadence keep it looking like a live console.
 //
 // When `configError` is set (misprovisioned install) a muted diagnostic line
-// is shown instead of hiding the failure — the app never crashes on bad config.
+// is shown instead of hiding the failure - the app never crashes on bad config.
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -31,10 +31,9 @@ interface TerminalProps {
   hidden: boolean;
   dimmed: boolean;
   configError: string | null;
-  appVersion: string;
 }
 
-export function Terminal({ hidden, dimmed, configError, appVersion }: TerminalProps) {
+export function Terminal({ hidden, dimmed, configError }: TerminalProps) {
   const [lines, setLines] = useState<TerminalLine[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   // Monotonic run id: guarantees only the latest visibility cycle drives the
@@ -98,7 +97,7 @@ export function Terminal({ hidden, dimmed, configError, appVersion }: TerminalPr
       }
 
       if (!alive()) return;
-      append(makeTerminalLine("ok", "[  OK  ] Boot sequence complete — system ready."));
+      append(makeTerminalLine("ok", "[  OK  ] Boot sequence complete - system ready."));
       await sleep(700);
 
       // Continue forever with the slowed idle feed.
@@ -126,9 +125,7 @@ export function Terminal({ hidden, dimmed, configError, appVersion }: TerminalPr
       aria-hidden={hidden}
     >
       <div className="terminal__scroll" ref={scrollRef}>
-        <div className="terminal__line terminal__banner">
-          {BANNER.replace("v1.0", `v${appVersion.startsWith("1.0") ? "1.0" : appVersion}`)}
-        </div>
+        <div className="terminal__line terminal__banner">{BANNER}</div>
 
         {configError && (
           <div className="terminal__line terminal__line--error">
@@ -143,7 +140,7 @@ export function Terminal({ hidden, dimmed, configError, appVersion }: TerminalPr
         ))}
 
         <div className="terminal__line terminal__prompt">
-          <span className="terminal__ps1">user@terminalchat:~$</span>
+          <span className="terminal__ps1">user@localhost:~$</span>
           <span className="terminal__cursor" />
         </div>
       </div>

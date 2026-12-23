@@ -1,6 +1,6 @@
 // Date/time formatting helpers for the chat UI (WhatsApp-style).
 
-/** "10:42 PM" — 12-hour clock, shown beneath every bubble. */
+/** "10:42 PM" - 12-hour clock, shown beneath every bubble. */
 export function formatTime(ms: number): string {
   const d = new Date(ms);
   let hours = d.getHours();

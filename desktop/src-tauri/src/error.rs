@@ -22,7 +22,12 @@ pub enum AppError {
     #[error("Storage error: {0}")]
     Database(String),
 
-    #[error("Invalid input: {0}")]
+    /// The database file itself is broken (as opposed to locked, full, ...).
+    #[error("Storage error: {0}")]
+    Damaged(String),
+
+    /// Shown to the person as written.
+    #[error("{0}")]
     InvalidInput(String),
 
     #[error("No active session.")]
@@ -35,12 +40,6 @@ pub enum AppError {
 impl Serialize for AppError {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.to_string())
-    }
-}
-
-impl From<rusqlite::Error> for AppError {
-    fn from(e: rusqlite::Error) -> Self {
-        AppError::Database(e.to_string())
     }
 }
 

@@ -1,38 +1,40 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "TerminalChat",
+  "productName": "Terminal Console",
+  "mainBinaryName": "terminal-console",
   "version": "1.0.0",
   "identifier": "com.terminalchat.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
         "label": "main",
-        "title": "TerminalChat",
+        "title": "Terminal",
         "width": 1100,
         "height": 720,
         "minWidth": 780,
         "minHeight": 520,
         "resizable": true,
         "center": true,
-        "backgroundColor": "#0c1017"
+        "backgroundColor": "#0c1017",
+        "visible": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
-    "category": "SocialNetworking",
-    "shortDescription": "Private secure desktop messenger",
-    "longDescription": "TerminalChat is a private, end-to-end encrypted desktop messenger between exactly two predefined users, disguised as a live Linux terminal.",
+    "category": "Utility",
+    "shortDescription": "Terminal Console",
+    "longDescription": "Terminal Console.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

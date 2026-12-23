@@ -1,10 +1,10 @@
-// Emoji picker backed by emoji-mart — full emoji set, built-in search, skin
+// Emoji picker backed by emoji-mart - full emoji set, built-in search, skin
 // tones and frequently-used tracking. Rendered inside the composer's popover
 // anchor; open/close is owned by the Composer. Fully offline: the emoji data
 // is bundled locally (@emoji-mart/data), so nothing is fetched at runtime.
 
 // Import the bundled native emoji dataset directly (the package's `main`).
-// This keeps typing clean under `resolveJsonModule` — the package's own
+// This keeps typing clean under `resolveJsonModule` - the package's own
 // index.d.ts declares no default export.
 import data from "@emoji-mart/data/sets/15/native.json";
 import Picker from "@emoji-mart/react";

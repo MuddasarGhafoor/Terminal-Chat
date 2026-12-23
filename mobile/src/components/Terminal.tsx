@@ -93,7 +93,7 @@ export function Terminal({configError}: Props) {
       }
 
       if (!alive()) return;
-      append(makeTerminalLine('ok', '[  OK  ] Boot sequence complete — system ready.'));
+      append(makeTerminalLine('ok', '[  OK  ] Boot sequence complete - system ready.'));
 
       while (alive()) {
         append(makeLine());

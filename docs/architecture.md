@@ -1,7 +1,7 @@
 # Architecture
 
 How TerminalChat is put together, and how a message travels from one person to the
-other. This is a **concepts** document — there are no commands here. For running
+other. This is a **concepts** document - there are no commands here. For running
 and building, see [setup.md](setup.md) and [commands.md](commands.md).
 
 ---
@@ -37,10 +37,10 @@ share accounts, encryption, the relay protocol, and cross-client logic.
 
 | Concern | Desktop | Mobile | Shared source of truth |
 | --- | --- | --- | --- |
-| Backend | Rust (Tauri) | TypeScript (`mobile/src/core/*`) | — |
+| Backend | Rust (Tauri) | TypeScript (`mobile/src/core/*`) | - |
 | Crypto | `crypto.rs` | `core/crypto.ts` | identical parameters |
 | Local store | rusqlite | op-sqlite | identical schema + sealing |
-| Relay client | `ws_client.rs` | `core/relay.ts` | — |
+| Relay client | `ws_client.rs` | `core/relay.ts` | - |
 | Wire protocol | `proto/` (Rust) | `shared/protocol.ts` | one protocol, two mirrors |
 | Message/reply/emoji logic | `shared/messageText` | the **same** file | one implementation |
 
@@ -49,19 +49,19 @@ phone opens on a desktop and vice versa.
 
 ## What is in the repo
 
-- **`desktop/`** — the Tauri app. A Rust backend (`src-tauri/`) does config,
+- **`desktop/`** - the Tauri app. A Rust backend (`src-tauri/`) does config,
   crypto, the encrypted database, the relay socket, notifications, and the global
   shortcut; a React frontend (`src/`) is the terminal, login, and chat UI. See
   [desktop.md](desktop.md).
-- **`mobile/`** — the React Native (Android) app. `src/core/*` plays the role the
+- **`mobile/`** - the React Native (Android) app. `src/core/*` plays the role the
   desktop splits between the Rust backend and the frontend bridge. See
   [mobile.md](mobile.md).
-- **`relay-server/`** — the zero-knowledge relay. See
+- **`relay-server/`** - the zero-knowledge relay. See
   [relay-server.md](relay-server.md).
-- **`keytool/`** — a developer CLI that generates the two users' credentials.
+- **`keytool/`** - a developer CLI that generates the two users' credentials.
   There is no in-app registration by design, so all keys come from here.
-- **`proto/`** — the WebSocket wire-protocol types, in Rust.
-- **`shared/`** — cross-client TypeScript: the protocol mirror, message/reply/emoji
+- **`proto/`** - the WebSocket wire-protocol types, in Rust.
+- **`shared/`** - cross-client TypeScript: the protocol mirror, message/reply/emoji
   logic, and shared types.
 
 The first four are a **Cargo workspace** (one Rust build). `desktop/`, `mobile/`,
@@ -116,7 +116,7 @@ the key and never wrote anything to disk.
 ### Replies
 
 A reply does not change any of the above. The composer stores a **lightweight
-reference** — the id of the original message — inside the outgoing content, using
+reference** - the id of the original message - inside the outgoing content, using
 control-character delimiters that never appear in typed text (see
 `shared/messageText.ts`). The message encrypts, travels, and stores exactly like
 any other; the UI parses the reference back out to draw the quoted preview. The
@@ -143,7 +143,7 @@ phone). This is built into the relay and both clients.
 - **Self-echo.** A message you send is echoed to your *own* other devices, so your
   history stays in sync everywhere. The echo is recognized (its sender is you),
   decrypted with the peer as the crypto counterpart, and stored as an outgoing
-  message — with no notification.
+  message - with no notification.
 - **Union presence.** Your peer is shown **online** if they are reachable on *any*
   of their devices. Presence is the maximum over their devices
   (`chat-active` > `terminal-open` > `offline`), so closing one device does not
@@ -151,7 +151,7 @@ phone). This is built into the relay and both clients.
   sender's devices, keeping ticks in sync across them.
 
 The shared conversation key is derived from the **sorted pair of usernames**, so
-every device a user owns derives the *same* key — multi-device needs no new key
+every device a user owns derives the *same* key - multi-device needs no new key
 exchange.
 
 ## Store-and-forward until every device has it
@@ -161,27 +161,28 @@ the message until **every device that should get it has stored it.**
 
 - Each device sends a stable **device id** in its `Hello`. The desktop persists
   this next to its database; mobile persists it in local storage. A user on two
-  machines has two distinct ids — exactly what per-device tracking needs.
+  machines has two distinct ids - exactly what per-device tracking needs.
 - The relay remembers, per message, the set of device ids that have confirmed
   storage. A message's **targets** are every *known* device of both users, minus
   the sender's own device.
 - A device is "known" once it has connected (sent `Ready`) since the relay
   started. The message is deleted only when all known targets have stored it, so
   a phone that was switched off when the message was sent still receives it when
-  it next connects. Every device that stores a message — including a sibling
-  receiving a self-echo — sends `Stored`.
+  it next connects. Every device that stores a message - including a sibling
+  receiving a self-echo - sends `Stored`.
 
 **Example.** Alpha's desktop sends while Beta's desktop is online but both phones
 are off. The message is delivered to and stored on Beta's desktop, yet the relay
 **keeps** it until Beta's phone and Alpha's phone reconnect, receive it, and store
-it too — then it drops the copy.
+it too - then it drops the copy.
 
 **Trade-off:** the relay keeps everything in **RAM only**. A relay restart or
 redeploy forgets the known-device set and the stored messages. The guarantee is
 therefore "every device the *running* relay has seen." In practice, on an
 always-on cloud relay where all devices log in periodically, that is every device.
-When the relay does restart, clients simply re-send and re-store what was not yet
-acknowledged, so nothing is lost end to end.
+When the relay does restart, clients notice it by the run id in `Welcome` and send
+every message the other person has not read once more. Known messages are ignored on
+arrival, so nothing is lost or shown twice.
 
 This behavior is covered by the `multi_device_fanout_and_presence` and
 `retains_until_all_devices_store` integration tests in
@@ -195,9 +196,9 @@ This behavior is covered by the `multi_device_fanout_and_presence` and
 | --- | --- | --- |
 | `offline` | Not connected to the relay on any device | `✓` (sent) |
 | `terminal-open` | App running, terminal showing (not in chat) | `✓✓` (delivered) |
-| `chat-active` | Inside the chat interface | `✓✓✓` (read) |
+| `chat-active` | Inside the chat, in a window that is in use | `✓✓✓` (read) |
 
-Presence works **before** login — the relay connection authenticates with the
+Presence works **before** login - the relay connection authenticates with the
 relay token, which is separate from the login password. That is why you can see
 "the other person's app is open" while your own private keys are still locked.
 
@@ -207,7 +208,7 @@ relay token, which is separate from the login password. That is why you can see
   from your password) before it is written to disk, so even the local file is
   unreadable without your password. Each device keeps its own database.
 - **Small UI state** (theme, recent emoji, the per-device notification toggle)
-  lives outside the database in plain, non-secret storage — no passwords, message
+  lives outside the database in plain, non-secret storage - no passwords, message
   text, or keys are ever kept there. The notification toggle deliberately lives
   outside the encrypted DB so it can be honored before login, where notifications
   actually fire, and it is never synchronized between devices.

@@ -1,19 +1,26 @@
 //! TerminalChat application library: wires plugins, state, the global
 //! shortcut, the relay WebSocket task and the IPC command surface together.
 
+mod backup;
 mod commands;
 mod config;
+mod control;
 mod crypto;
 mod db;
 mod device;
 mod error;
 mod notifications;
+mod settings;
+mod setup;
 mod shortcut;
 mod state;
+mod window;
 mod ws_client;
 
 use tauri::Manager;
-use tracing::{error, info};
+use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_window_state::StateFlags;
+use tracing::{error, info, warn};
 
 use crate::state::AppState;
 
@@ -36,8 +43,30 @@ pub fn run() {
     // when a provider was already installed by a dependency.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // Development only: two copies with different ids can run side by side (see
+    // the dev:user-a and dev:user-b scripts).
+    #[cfg(debug_assertions)]
+    if let Ok(id) = std::env::var("TERMINALCHAT_DEV_ID") {
+        context.config_mut().identifier = id;
+    }
+
     tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Must be the first plugin. A second copy would fight with this one over
+        // the relay connection, so it only brings this window to the front.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| window::show(app)))
+        // Whether the window shows is decided at startup, not remembered.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![window::HIDDEN_ARG]),
+        ))
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::new())
@@ -45,8 +74,11 @@ pub fn run() {
             commands::get_bootstrap,
             commands::login,
             commands::list_messages,
+            commands::get_messages,
+            commands::search_messages,
             commands::send_message,
-            commands::mark_read,
+            commands::edit_message,
+            commands::delete_message,
             commands::set_presence,
             commands::get_peer_status,
             commands::delete_chat,
@@ -54,7 +86,16 @@ pub fn run() {
             commands::set_setting,
             commands::get_notifications_enabled,
             commands::set_notifications_enabled,
-            commands::get_dev_info,
+            commands::get_device_options,
+            commands::set_close_to_tray,
+            commands::set_start_with_system,
+            commands::open_link,
+            commands::show_saved_file,
+            commands::export_backup,
+            commands::import_backup,
+            commands::create_accounts,
+            commands::import_setup,
+            commands::show_window,
             commands::report_shortcut_press,
         ])
         .setup(|app| {
@@ -77,10 +118,8 @@ pub fn run() {
                 }
             }
 
-            // Load this device's notification preference (defaults to enabled)
-            // so it is honoured immediately, even before login.
-            let notify_enabled = notifications::load_enabled(&handle);
-            app.state::<AppState>().set_notifications_enabled(notify_enabled);
+            // Settings of this device, which also apply before login.
+            *app.state::<AppState>().settings.lock().expect("state lock") = settings::load(&handle);
 
             // Resolve this install's stable device id (created on first run).
             let device_id = device::load_or_create(&handle);
@@ -93,8 +132,18 @@ pub fn run() {
             let ws = ws_client::spawn(handle.clone());
             *app.state::<AppState>().ws.lock().expect("state lock") = Some(ws);
 
+            if let Err(e) = window::create_tray(&handle) {
+                warn!("no tray icon: {e}");
+            }
+            // The window is created hidden, so starting in the tray never
+            // makes it flash up.
+            if !std::env::args().any(|arg| arg == window::HIDDEN_ARG) {
+                window::show(&handle);
+            }
+
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running TerminalChat");
+        .on_window_event(window::on_event)
+        .run(context)
+        .expect("error while running the application");
 }

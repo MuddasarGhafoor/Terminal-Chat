@@ -1,4 +1,4 @@
-// TerminalChat wire protocol — the exact JSON frames exchanged with the relay.
+// TerminalChat wire protocol - the exact JSON frames exchanged with the relay.
 //
 // This is a faithful TypeScript mirror of `proto/src/lib.rs`. The Rust side
 // serializes enums with `#[serde(tag = "type", rename_all = "snake_case")]` and
@@ -19,6 +19,9 @@ export const PROTOCOL_VERSION = 2;
 
 /** Hard cap for plaintext message length (characters), enforced client-side. */
 export const MAX_MESSAGE_CHARS = 8_000;
+
+/** Extra room for the hidden reply / edit header in front of the text. */
+export const MAX_HEADER_CHARS = 256;
 
 /** Hard cap for a single WebSocket frame accepted by the relay (bytes). */
 export const MAX_FRAME_BYTES = 256 * 1024;
@@ -47,7 +50,7 @@ export type ClientFrame =
 
 /** Frames sent from the relay to a client. */
 export type ServerFrame =
-  | { type: "welcome"; version: number; peer_username: string; peer_presence: PresenceState }
+  | { type: "welcome"; version: number; peer_username: string; peer_presence: PresenceState; relay_id?: string }
   | { type: "error"; code: string; message: string }
   | { type: "receipt"; id: string }
   | { type: "message"; from: string; envelope: Envelope }

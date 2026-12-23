@@ -3,7 +3,7 @@
 // Exactly like the desktop client, the mobile app is provisioned out of band:
 // each install is configured for ONE of the two users. The user's
 // `app.config.json` and `identity.json` are bundled at `src/config/` (replace
-// the committed placeholders with the values printed by the keytool — see
+// the committed placeholders with the values printed by the keytool - see
 // mobile/README.md "Provisioning"). Nothing is created in-app.
 //
 // If the config is missing/placeholder/invalid, `loadConfig` returns an error

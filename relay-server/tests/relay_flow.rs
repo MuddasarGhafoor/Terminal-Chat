@@ -185,7 +185,7 @@ async fn connect_ready(url: &str, username: &str, token: &str, device: &str) -> 
 async fn multi_device_fanout_and_presence() {
     let url = boot_relay().await;
 
-    // Alpha on two devices, Beta on two devices — all signed in and ready.
+    // Alpha on two devices, Beta on two devices - all signed in and ready.
     let mut alpha_desktop = connect_ready(&url, "alpha", "token-alpha", "alpha-desktop").await;
     let mut alpha_phone = connect_ready(&url, "alpha", "token-alpha", "alpha-phone").await;
     let mut beta_desktop = connect_ready(&url, "beta", "token-beta", "beta-desktop").await;
@@ -257,7 +257,7 @@ async fn retains_until_all_devices_store() {
     };
     send(&mut alpha_desktop, ClientFrame::Send { to: "beta".into(), envelope }).await;
 
-    // Beta's desktop receives it and confirms storage — but that is only ONE of
+    // Beta's desktop receives it and confirms storage - but that is only ONE of
     // the three devices that still need it (beta-phone + alpha-phone are known
     // but offline), so the relay must keep the message.
     recv_until(&mut beta_desktop, |f| matches!(f, ServerFrame::Message { envelope, .. } if envelope.id == "keep-1")).await;
@@ -265,7 +265,7 @@ async fn retains_until_all_devices_store() {
     tokio::time::sleep(Duration::from_millis(100)).await;
 
     // Alpha's phone comes back: it still receives the message (as an echo of
-    // Alpha's own send). It stores it — still one device (beta-phone) missing.
+    // Alpha's own send). It stores it - still one device (beta-phone) missing.
     let mut alpha_phone = connect(&url).await;
     send(&mut alpha_phone, ClientFrame::Hello {
         version: terminalchat_proto::PROTOCOL_VERSION,

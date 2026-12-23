@@ -32,7 +32,7 @@ import type {IdentityFile} from './config';
 /** Domain-separation salt for the conversation-key HKDF (matches crypto.rs). */
 const E2E_HKDF_SALT = utf8ToBytes('terminalchat-e2e-v1');
 
-/** Argon2id parameters — MUST match keytool / crypto.rs. */
+/** Argon2id parameters - MUST match keytool / crypto.rs. */
 const ARGON2_MEMORY_KIB = 64 * 1024;
 const ARGON2_ITERATIONS = 3;
 const ARGON2_PARALLELISM = 1;
@@ -45,7 +45,7 @@ const ARGON2_HASH_LENGTH = 32;
  * RAW salt bytes)` where the salt is the 16 raw bytes decoded from `keySalt` /
  * `dbSalt`. We pass the salt to the native module as its standard-base64 string,
  * and the native side base64-decodes it back to those raw bytes before hashing
- * (see patches/react-native-argon2.patch — the stock module hashes the base64
+ * (see patches/react-native-argon2.patch - the stock module hashes the base64
  * characters' UTF-8 bytes, which would NOT match the desktop). With the patch the
  * mobile Argon2id is byte-identical to keytool/crypto.rs, so a desktop-provisioned
  * identity decrypts here and vice versa.

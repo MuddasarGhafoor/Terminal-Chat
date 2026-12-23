@@ -2,7 +2,7 @@
 //!
 //! * Login verification: Argon2id PHC hashes (constant-time verify).
 //! * Key derivation: Argon2id (64 MiB, 3 passes) with purpose-specific
-//!   random salts — one for the private-key encryption key, one for the
+//!   random salts - one for the private-key encryption key, one for the
 //!   local database key. The login hash uses its own PHC-embedded salt, so
 //!   compromise of any single derived key never reveals the others.
 //! * Identity: static X25519 keypairs, public halves pinned in the config
@@ -57,6 +57,13 @@ pub fn verify_password(phc_hash: &str, password: &str) -> bool {
             .is_ok(),
         Err(_) => false,
     }
+}
+
+/// A new random 128-bit salt.
+pub fn random_salt() -> [u8; 16] {
+    let mut salt = [0u8; 16];
+    rand::rngs::OsRng.fill_bytes(&mut salt);
+    salt
 }
 
 /// Derive a 256-bit key from a password and salt with Argon2id.

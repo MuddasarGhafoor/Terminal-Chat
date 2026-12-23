@@ -22,7 +22,7 @@ android/app/release/
 # Bundles
 *.jsbundle
 
-# Env / secrets — user identity + config are provisioned onto the device,
+# Env / secrets - user identity + config are provisioned onto the device,
 # never committed.
 .env
 .env.local

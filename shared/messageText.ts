@@ -44,6 +44,49 @@ export function parseMessageContent(content: string): ParsedContent {
   return { replyToId: null, body: content };
 }
 
+// ---------------------------------------------------------------------------
+// Edits and deletions
+//
+// They travel as normal encrypted messages whose content is an instruction, so
+// the relay needs no change and cannot tell them apart from text:
+//
+//     <GS> E <US> targetId <US> new content     (edit)
+//     <GS> D <US> targetId                      (delete)
+//
+// GROUP SEPARATOR (U+001D) never starts a typed message. The desktop backend
+// has the same format in desktop/src-tauri/src/control.rs.
+const CONTROL_START = String.fromCharCode(0x1d);
+
+export interface MessageChange {
+  targetId: string;
+  /** The new content (it may carry a reply header), or null for a deletion. */
+  content: string | null;
+}
+
+export function encodeEdit(targetId: string, content: string): string {
+  return `${CONTROL_START}E${REPLY_SEP}${targetId}${REPLY_SEP}${content}`;
+}
+
+export function encodeDelete(targetId: string): string {
+  return `${CONTROL_START}D${REPLY_SEP}${targetId}`;
+}
+
+/** True for any instruction, including kinds this version does not know. */
+export function isControl(content: string): boolean {
+  return content.startsWith(CONTROL_START);
+}
+
+/** Read an edit or deletion, or null when the content is something else. */
+export function parseChange(content: string): MessageChange | null {
+  if (!isControl(content)) return null;
+  const kind = content.slice(1, 3);
+  const rest = content.slice(3);
+  if (kind === `D${REPLY_SEP}`) return rest ? { targetId: rest, content: null } : null;
+  if (kind !== `E${REPLY_SEP}`) return null;
+  const sep = rest.indexOf(REPLY_SEP);
+  return sep > 0 ? { targetId: rest.slice(0, sep), content: rest.slice(sep + 1) } : null;
+}
+
 /** A short, single-line preview of a message body for reply quotes. */
 export function replyPreview(body: string, max = 90): string {
   const collapsed = body.replace(/\s+/g, " ").trim();

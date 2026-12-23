@@ -49,13 +49,13 @@ const USERS = [
   {
     key: 'alpha',
     username: 'alpha',
-    productName: 'TerminalChat (Alpha)',
+    productName: 'Terminal Console (Alpha)',
     identifier: 'com.terminalchat.desktop.alpha',
   },
   {
     key: 'beta',
     username: 'beta',
-    productName: 'TerminalChat (Beta)',
+    productName: 'Terminal Console (Beta)',
     identifier: 'com.terminalchat.desktop.beta',
   },
 ];
@@ -85,7 +85,7 @@ function run(cmd, args, opts = {}) {
   if (res.status !== 0) fail(`"${printable}" exited with code ${res.status}`);
 }
 
-// Newest mtime under a directory tree (ms), or 0 if it does not exist.
+// Every file under a directory tree, or none if it does not exist.
 function walkFiles(dir) {
   if (!existsSync(dir)) return [];
   const out = [];
@@ -257,7 +257,7 @@ function parseArgs(argv) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  log('TerminalChat — building installable apps');
+  log('TerminalChat - building installable apps');
   console.log(
     `  users:   ${opts.users.map(u => u.username).join(', ')}\n` +
       `  targets: ${[opts.desktop && 'desktop', opts.mobile && 'mobile']
@@ -278,7 +278,7 @@ function main() {
   }
   console.log(
     '\nInstall each file on its owner\'s device. They connect to the relay in\n' +
-      'their baked config and start talking — no further setup.',
+      'their baked config and start talking - no further setup.',
   );
 }
 

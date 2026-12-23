@@ -1,6 +1,6 @@
 # Desktop app
 
-What the desktop client is and how it is built. This is a **concepts** document —
+What the desktop client is and how it is built. This is a **concepts** document -
 no commands. To run or build it, see [setup.md](setup.md) and
 [commands.md](commands.md).
 
@@ -14,7 +14,7 @@ A **Tauri 2** application: a React 18 + TypeScript frontend (built with Vite)
 running inside a Rust shell. The two halves have clear jobs:
 
 - **Rust backend** (`desktop/src-tauri/src/`) owns everything sensitive and
-  stateful — configuration, cryptography, the encrypted SQLite database, the relay
+  stateful - configuration, cryptography, the encrypted SQLite database, the relay
   WebSocket client, notifications, the global shortcut, and the per-install device
   id.
 - **React frontend** (`desktop/src/`) only renders the UI (terminal, login, chat)
@@ -35,48 +35,55 @@ presence, the secret chord).
 | `db.rs` | The encrypted SQLite schema and queries (content is sealed before it is written). |
 | `ws_client.rs` | The relay WebSocket client: reconnect/backoff, fan-out/echo handling, receipts, storing acks. |
 | `device.rs` | The stable per-install device id used for store-and-forward. |
-| `notifications.rs` | Content-free notifications and the per-device on/off toggle. |
+| `control.rs` | Edits and deletions, which travel inside the encrypted content. |
+| `setup.rs` | First-run setup: creates both accounts or reads a setup file. |
+| `backup.rs` | The encrypted backup file. |
+| `window.rs` | Showing and hiding the window, and the tray icon. |
+| `settings.rs` | Settings of this device (notifications, close to tray). |
+| `notifications.rs` | Content-free notifications. |
 | `shortcut.rs` | Global Ctrl+Shift+Space×3 detection (with an in-window fallback). |
 | `commands.rs` | The IPC command surface the frontend calls. |
-| `state.rs` | In-memory app state (session, relay handle, presence, device id, notify pref). |
+| `state.rs` | In-memory app state (session, relay handle, presence, device id, device settings). |
 
 ## Frontend structure
 
-The UI is a small **state machine** with three modes — `terminal` → `auth` →
-`chat` — in `src/App.tsx`. Key pieces: `Terminal.tsx` (boot animation + idle
+The UI is a small **state machine** with three modes - `terminal` → `auth` →
+`chat` - in `src/App.tsx`. Key pieces: `Terminal.tsx` (boot animation + idle
 feed), `AuthPrompt.tsx` (login), `Chat.tsx` (the live message list and wiring),
-`TopBar.tsx` (peer presence + actions + search), `MessageList.tsx`,
-`Composer.tsx`, and `EmojiPicker.tsx`. The reply/emoji/link logic comes from the
+`TopBar.tsx` (peer presence + actions + search), `MessageList.tsx` and
+`MessageBubble.tsx`, `MessageMenu.tsx`, `Composer.tsx`, `SettingsDialog.tsx`, and
+`Setup.tsx` (first run). The reply/emoji/link logic comes from the
 shared `messageText` module, imported via the `@shared` alias, so it is identical
 to mobile.
 
 ## How an install knows which user it is
 
-The desktop binary is **generic** — the same code runs as either user. Which user
+The desktop binary is **generic** - the same code runs as either user. Which user
 an install is comes from its **config directory**, resolved in this order:
 
-1. **`TERMINALCHAT_CONFIG_DIR`** — an environment variable pointing at
+1. **`TERMINALCHAT_CONFIG_DIR`** - an environment variable pointing at
    `config/<user>/`. This is how the two dev commands run the app as each user on
    one machine.
-2. **Bundled config** — `bundled-config/` shipped *inside the installer*. When you
+2. **Bundled config** - `bundled-config/` shipped *inside the installer*. When you
    build a distributable app, the target user's `app.config.json` +
    `identity.json` are baked in as an app resource, and the app reads them from
    there at runtime. **This is what makes a distributed app work with zero setup:**
    the user is decided when the installer is built, so nothing is copied
    afterward.
 3. **The OS per-app config directory** (e.g. `%APPDATA%\<identifier>\` on Windows)
-   — a manual fallback for advanced setups.
+   - written by the setup screen, which appears when an install has no account in
+   any of these places.
 
 When you build all four apps at once, each desktop installer also gets a distinct
-product name and identifier (e.g. "TerminalChat (Alpha)" vs "TerminalChat
-(Beta)"), so the two can even be installed side by side on one machine for
+product name and identifier (e.g. "Terminal Console (Alpha)" vs
+"Terminal Console (Beta)"), so the two can even be installed side by side on one machine for
 testing.
 
 ## Local data
 
 At runtime the app keeps, in the OS per-app data directory: the encrypted SQLite
-database (one per user), the device id, and the small non-secret settings file for
-the notification toggle. Window size and position are remembered across launches.
+database (one per user), the device id, and a small non-secret settings file
+(notifications, close to tray). Window size and position are remembered across launches.
 Nothing readable is written anywhere without your password.
 
 ## Requirements (summary)

@@ -1,26 +1,14 @@
-// Shared TypeScript types mirroring the Rust IPC surface (src-tauri/src/commands.rs).
-// Kept in one place so the whole frontend agrees on the contract.
+// Types of the Rust IPC surface (src-tauri/src/commands.rs), plus the message
+// types shared with the mobile app.
 
-/** Application modes. The app boots into "terminal" and never auto-opens chat. */
-export type Mode = "terminal" | "auth" | "loading" | "chat";
+import type { Message, MessageStatus, PresenceState, Theme } from "@shared/types";
 
-/** Message ticks map 1:1 to the numeric status stored in SQLite. */
-export const STATUS = {
-  PENDING: 0,
-  SENT: 1, // ✓    receiver offline
-  DELIVERED: 2, // ✓✓   receiver has the terminal open
-  READ: 3, // ✓✓✓  receiver is inside the chat interface
-} as const;
-
-export type MessageStatus = (typeof STATUS)[keyof typeof STATUS];
-
-/** Presence states shared with the relay protocol. */
-export type PresenceState = "OFFLINE" | "TERMINAL_OPEN" | "CHAT_ACTIVE";
-
-export type Theme = "light" | "dark";
+export * from "@shared/types";
 
 export interface Bootstrap {
   configured: boolean;
+  /** Fresh install without an account. */
+  needsSetup: boolean;
   configError: string | null;
   shortcutRegistered: boolean;
   appVersion: string;
@@ -34,31 +22,29 @@ export interface LoginResult {
   connected: boolean;
 }
 
-export interface Message {
-  id: string;
-  direction: "in" | "out";
-  content: string;
-  timestamp: number; // ms since epoch
-  status: MessageStatus;
+/** One page of history, oldest first. */
+export interface MessagePage {
+  messages: Message[];
+  hasMore: boolean;
 }
 
-export interface PeerStatus {
-  state: PresenceState;
-  lastSeen: number | null;
-  connected: boolean;
+export interface DeviceOptions {
+  closeToTray: boolean;
+  startWithSystem: boolean;
 }
 
-export interface DevInfo {
-  appVersion: string;
-  protocolVersion: number;
-  configDir: string | null;
-  relayUrl: string | null;
-  dbPath: string | null;
-  connected: boolean;
-  localUsername: string | null;
-  peerUsername: string | null;
-  localPresence: PresenceState;
-  peerPresence: PresenceState;
+export interface NewAccounts {
+  username: string;
+  password: string;
+  peerUsername: string;
+  peerPassword: string;
+  relayUrl: string;
+}
+
+/** What the composer will do with its text, besides sending a new message. */
+export interface ComposeTarget {
+  kind: "reply" | "edit";
+  message: Message;
 }
 
 /** Payload of the tc:status event (outgoing status upgrades). */

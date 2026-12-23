@@ -1,6 +1,6 @@
 <resources>
     <!-- The window background matches the terminal's dark palette so the brief
-         pre-JS frame is dark, not white — there is no splash screen, just the
+         pre-JS frame is dark, not white - there is no splash screen, just the
          terminal appearing. -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:editTextBackground">@android:color/transparent</item>

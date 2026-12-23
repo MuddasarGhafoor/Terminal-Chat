@@ -88,5 +88,5 @@ console.log(`  peer:       ${peer ? peer.username : '(none)'}`);
 console.log(`  written:    mobile/src/config/app.config.json, identity.json`);
 console.log('');
 console.log('These files now contain this user\'s secrets (relay token + password-');
-console.log('encrypted private key). Treat them like config/ — do not commit to a');
+console.log('encrypted private key). Treat them like config/ - do not commit to a');
 console.log('non-private repo. Rebuild the app (pnpm android) to apply.');

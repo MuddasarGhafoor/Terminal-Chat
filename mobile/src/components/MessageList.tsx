@@ -13,7 +13,7 @@ interface Props {
   query: string;
   peerName: string;
   flashId: string | null;
-  onReply: (message: Message) => void;
+  onMenu: (message: Message) => void;
   onJumpToMessage: (id: string) => void;
 }
 
@@ -23,7 +23,7 @@ export function MessageList({
   query,
   peerName,
   flashId,
-  onReply,
+  onMenu,
   onJumpToMessage,
 }: Props) {
   const scrollRef = useRef<ScrollView>(null);
@@ -50,6 +50,7 @@ export function MessageList({
     if (!flashId) return;
     const y = rowY.current.get(flashId);
     if (y !== undefined) {
+      stickToBottom.current = false;
       scrollRef.current?.scrollTo({y: Math.max(0, y - 60), animated: true});
     }
   }, [flashId]);
@@ -88,7 +89,7 @@ export function MessageList({
       keyboardShouldPersistTaps="handled">
       {filtered.length === 0 && (
         <Text style={[styles.empty, {color: colors.fgFaint}]}>
-          {query.trim() ? 'No messages match your search.' : 'No messages yet. Say hello — end to end encrypted.'}
+          {query.trim() ? 'No messages match your search.' : 'No messages yet. Say hello, end-to-end encrypted.'}
         </Text>
       )}
 
@@ -111,7 +112,7 @@ export function MessageList({
               query={query}
               flash={msg.id === flashId}
               resolveOriginal={resolveOriginal}
-              onReply={onReply}
+              onMenu={onMenu}
               onJumpToMessage={onJumpToMessage}
             />
           </View>

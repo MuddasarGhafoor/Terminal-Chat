@@ -18,16 +18,9 @@ name = "terminalchat-keytool"
 path = "src/main.rs"
 
 [dependencies]
+terminalchat-provision = { path = "../provision" }
 anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-argon2 = { workspace = true }
-aes-gcm = { workspace = true }
-x25519-dalek = { workspace = true }
-sha2 = { workspace = true }
-rand = { workspace = true }
-base64 = { workspace = true }
-hex = { workspace = true }
-zeroize = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 rpassword = "7"

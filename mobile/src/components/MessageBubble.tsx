@@ -13,7 +13,7 @@ interface Props {
   query: string;
   flash: boolean;
   resolveOriginal: (id: string) => Message | undefined;
-  onReply: (message: Message) => void;
+  onMenu: (message: Message) => void;
   onJumpToMessage: (id: string) => void;
 }
 
@@ -56,13 +56,13 @@ export function MessageBubble({
   query,
   flash,
   resolveOriginal,
-  onReply,
+  onMenu,
   onJumpToMessage,
 }: Props) {
   const isOut = message.direction === 'out';
   const {replyToId, body} = parseMessageContent(message.content);
   const emoji = analyzeEmoji(body);
-  const emojiOnly = emoji.emojiOnly && emoji.count <= 6;
+  const emojiOnly = !message.deleted && emoji.emojiOnly && emoji.count <= 6;
 
   const linkColor = isOut ? colors.linkOut : colors.tickRead;
   const bubbleColor = isOut ? colors.bubbleOut : colors.bubbleIn;
@@ -76,7 +76,7 @@ export function MessageBubble({
     if (original) {
       quote = {
         name: original.direction === 'out' ? 'You' : peerName,
-        text: replyPreview(parseMessageContent(original.content).body),
+        text: original.deleted ? 'Message deleted' : replyPreview(parseMessageContent(original.content).body),
         available: true,
       };
     } else {
@@ -85,6 +85,9 @@ export function MessageBubble({
   }
 
   const renderBody = () => {
+    if (message.deleted) {
+      return <Text style={[styles.bodyText, styles.deleted, {color: textColor}]}>Message deleted</Text>;
+    }
     if (emojiOnly) {
       return <Text style={{fontSize: emojiFontSize(emoji.count), lineHeight: emojiFontSize(emoji.count) * 1.15}}>{body}</Text>;
     }
@@ -110,7 +113,7 @@ export function MessageBubble({
   return (
     <View style={[styles.row, isOut ? styles.rowOut : styles.rowIn]}>
       <Pressable
-        onLongPress={() => onReply(message)}
+        onLongPress={() => onMenu(message)}
         delayLongPress={250}
         style={[
           styles.bubble,
@@ -137,8 +140,11 @@ export function MessageBubble({
         {renderBody()}
 
         <View style={styles.meta}>
+          {message.edited && !message.deleted && (
+            <Text style={[styles.time, {color: metaColor}]}>edited</Text>
+          )}
           <Text style={[styles.time, {color: metaColor}]}>{formatTime(message.timestamp)}</Text>
-          {isOut && <MessageTicks status={message.status} color={metaColor} readColor={colors.tickRead} />}
+          {isOut && !message.deleted && <MessageTicks status={message.status} color={metaColor} readColor={colors.tickRead} />}
         </View>
       </Pressable>
     </View>
@@ -170,6 +176,10 @@ const styles = StyleSheet.create({
   bodyText: {
     fontSize: 15,
     lineHeight: 20,
+  },
+  deleted: {
+    fontStyle: 'italic',
+    opacity: 0.7,
   },
   meta: {
     flexDirection: 'row',

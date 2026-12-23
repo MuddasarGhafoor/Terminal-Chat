@@ -1,13 +1,13 @@
 // The chat top bar.
 //
 // Left side  : the peer's name and their live presence (Online / Offline /
-//              last seen) — no avatar.
-// Right side : icon-only actions (search, notifications, theme, delete,
-//              terminal) with hover tooltips. Activating search swaps the
+//              last seen) - no avatar.
+// Right side : icon-only actions (search, notifications, theme,
+//              settings, delete, terminal) with hover tooltips. Activating search swaps the
 //              actions for a compact search input that lives inside the bar.
 
 import { useEffect, useRef } from "react";
-import { Search, Bell, BellOff, Sun, Moon, Trash2, TerminalSquare, X } from "lucide-react";
+import { Search, Bell, BellOff, Sun, Moon, Settings, Trash2, TerminalSquare, X } from "lucide-react";
 import type { PeerStatus, PresenceState, Theme } from "../types";
 import { formatLastSeen } from "../lib/format";
 
@@ -22,6 +22,7 @@ interface TopBarProps {
   onToggleSearch: () => void;
   onToggleNotifications: () => void;
   onToggleTheme: () => void;
+  onSettings: () => void;
   onDelete: () => void;
   onReturnToTerminal: () => void;
 }
@@ -48,10 +49,11 @@ export function TopBar({
   onToggleSearch,
   onToggleNotifications,
   onToggleTheme,
+  onSettings,
   onDelete,
   onReturnToTerminal,
 }: TopBarProps) {
-  const online = peer.state !== "OFFLINE";
+  const online = peer.connected && peer.state !== "OFFLINE";
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -65,7 +67,7 @@ export function TopBar({
           <div className="topbar__name">{peerName}</div>
           <div className={`topbar__status ${online ? "is-online" : "is-offline"}`}>
             <span className="topbar__dot" />
-            {presenceLabel(peer.state, peer.lastSeen)}
+            {peer.connected ? presenceLabel(peer.state, peer.lastSeen) : "Connecting…"}
           </div>
         </div>
       </div>
@@ -122,6 +124,15 @@ export function TopBar({
             aria-label="Toggle theme"
           >
             {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <button
+            type="button"
+            className="topbar__icon-btn"
+            onClick={onSettings}
+            data-tip="Settings"
+            aria-label="Settings"
+          >
+            <Settings size={18} />
           </button>
           <button
             type="button"

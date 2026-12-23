@@ -1,6 +1,6 @@
 # Mobile app
 
-What the mobile client is and how it is built. This is a **concepts** document —
+What the mobile client is and how it is built. This is a **concepts** document -
 no commands. To run, provision, or build it, see [setup.md](setup.md) and
 [commands.md](commands.md).
 
@@ -11,7 +11,7 @@ Open app → fake Linux terminal → two-finger swipe down → login → chat
 ## What it is
 
 A **first-class TerminalChat client for Android**, built with **React Native
-0.74**. It is not a companion app — it shares the two accounts, the end-to-end
+0.74**. It is not a companion app - it shares the two accounts, the end-to-end
 encryption, the relay protocol, and the cross-client `shared/` code with the
 desktop. A message sealed on a phone opens on the desktop and vice versa.
 
@@ -64,7 +64,7 @@ mobile/
 Unlike the desktop (which picks its user at runtime), mobile **bundles** its
 identity at build time. Provisioning copies a user's `config/<user>/*` into
 `mobile/src/config/`, and Metro bundles it into the app. That is why alpha's APK and
-beta's APK are **different builds** — each carries its owner's credentials and
+beta's APK are **different builds** - each carries its owner's credentials and
 relay URL. The one-command build produces both automatically.
 
 ## Crypto parity (the one interop detail)
@@ -85,7 +85,7 @@ desktop-provisioned identity.
 Each device keeps its **own** encrypted SQLite database (`terminalchat-<user>.db`).
 Message content is sealed with AES-256-GCM under the password-derived DB key
 *before* it reaches SQLite (content = 12-byte nonce ‖ ciphertext, AAD = message
-id) — the exact desktop model, and never plaintext.
+id) - the exact desktop model, and never plaintext.
 
 The mobile client is a full participant in **multi-device**: a person can be online
 on their phone and their laptop at once. Each install sends a stable device id in

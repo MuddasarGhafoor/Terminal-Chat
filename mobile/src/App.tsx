@@ -3,10 +3,10 @@
 // Modes: terminal (idle disguise) -> auth (secret gesture performed) -> chat.
 // The terminal is the default screen. A two-finger swipe from top to bottom
 // reveals the login (the mobile equivalent of the desktop Ctrl+Shift+Space ×3).
-// A successful login opens chat immediately — no splash, onboarding, or loader.
+// A successful login opens chat immediately - no splash, onboarding, or loader.
 
-import React, {useCallback, useEffect, useState} from 'react';
-import {StatusBar, StyleSheet, View} from 'react-native';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {AppState, StatusBar, StyleSheet, View} from 'react-native';
 import {
   PanGestureHandler,
   State,
@@ -24,6 +24,9 @@ import {AuthPrompt} from './components/AuthPrompt';
 import {Chat} from './components/Chat';
 
 type Mode = 'terminal' | 'auth' | 'chat';
+
+/** Away (or screen off) for longer than this returns to the terminal. */
+const LOCK_AFTER_MS = 60_000;
 
 export default function App() {
   const [mode, setMode] = useState<Mode>('terminal');
@@ -51,6 +54,30 @@ export default function App() {
     if (!bootstrap.configured) return;
     core.setPresence(mode === 'chat' ? 'CHAT_ACTIVE' : 'TERMINAL_OPEN');
   }, [mode, bootstrap.configured]);
+
+  // Text that was not sent yet, kept while the chat is locked.
+  const draftRef = useRef('');
+
+  // Follow whether the app is on screen: it decides about read receipts and
+  // notifications, and a longer absence locks the chat.
+  useEffect(() => {
+    let leftAt: number | null = null;
+    core.setForeground(AppState.currentState !== 'background');
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        if (leftAt !== null && Date.now() - leftAt > LOCK_AFTER_MS) {
+          setMode('terminal');
+          core.setPresence('TERMINAL_OPEN');
+        }
+        leftAt = null;
+        core.setForeground(true);
+      } else if (state === 'background') {
+        leftAt = Date.now();
+        core.setForeground(false);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
 
   const reveal = useCallback(() => {
     setMode(current => (current === 'terminal' ? 'auth' : current));
@@ -93,6 +120,7 @@ export default function App() {
               colors={colors}
               theme={theme}
               peerName={bootstrap.peerUsername ?? 'peer'}
+              draftRef={draftRef}
               onToggleTheme={handleToggleTheme}
               onExit={() => setMode('terminal')}
             />

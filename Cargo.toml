@@ -3,11 +3,12 @@
 #   - desktop/src-tauri : the desktop application (Tauri backend)
 #   - relay-server      : the temporary, zero-knowledge message relay
 #   - keytool           : developer CLI for credentials / identities / relay tokens
+#   - provision         : creates accounts, shared by the app and the keytool
 #   - proto             : shared wire-protocol types used by app and relay
 
 [workspace]
 resolver = "2"
-members = ["desktop/src-tauri", "relay-server", "keytool", "proto"]
+members = ["desktop/src-tauri", "relay-server", "keytool", "provision", "proto"]
 
 [workspace.package]
 version = "1.0.0"

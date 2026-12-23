@@ -80,9 +80,9 @@ run('cargo', ['build', '--release', '-p', 'terminalchat-relay', '-p', 'terminalc
 
 log('Ensuring config exists');
 if (existsSync(join(repoRoot, 'config', 'relay.config.json'))) {
-  console.log('  config/ already present — leaving it untouched');
+  console.log('  config/ already present - leaving it untouched');
 } else {
-  console.log('  no config/ — generating demo users (alpha, beta)');
+  console.log('  no config/ - generating demo users (alpha, beta)');
   run('pnpm', ['setup:demo']);
 }
 

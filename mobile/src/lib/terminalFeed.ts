@@ -19,12 +19,12 @@ const VERBS = [
 ];
 
 const SUBJECTS = [
-  'secure modules', 'communication package', 'relay connection', 'secure runtime',
+  'secure modules', 'runtime package', 'relay connection', 'secure runtime',
   'encrypted storage', 'runtime dependency', 'cryptographic provider', 'relay signature',
   'secure queue', 'session cache', 'websocket tunnel', 'background workers',
-  'key material', 'transport layer', 'handshake table', 'message buffer',
+  'key material', 'transport layer', 'handshake table', 'page buffer',
   'cipher suite', 'checksum database', 'network descriptors', 'temporary cache',
-  'peer directory', 'entropy pool', 'certificate chain', 'socket registry', 'sync manifest',
+  'service directory', 'entropy pool', 'certificate chain', 'socket registry', 'sync manifest',
 ];
 
 const OK_LINES = [
@@ -50,7 +50,7 @@ const ERROR_LINES = [
 
 const PROCESSING = [
   'Processing queue entry', 'Dispatching background job', 'Reconciling session state',
-  'Applying delta update', 'Rebuilding secure index', 'Sealing message envelope',
+  'Applying delta update', 'Rebuilding secure index', 'Sealing archive segment',
   'Committing journal segment',
 ];
 
@@ -82,7 +82,7 @@ export function progressBar(percent: number, width = 20): string {
   return `[${'#'.repeat(filled)}${'-'.repeat(width - filled)}] ${String(clamped).padStart(3)}%`;
 }
 
-export const BANNER = 'user@terminalchat:~$ TerminalChat v1.0';
+export const BANNER = 'user@localhost:~$ journalctl --follow';
 
 export function makeLine(): TerminalLine {
   const roll = Math.random();
@@ -130,20 +130,20 @@ export function progressIncrement(): number {
 
 export const BOOT_SEQUENCE: readonly BootStep[] = [
   {type: 'line', kind: 'muted', text: 'BIOS check ... ok', pause: 260},
-  {type: 'line', kind: 'muted', text: 'Loading kernel 6.9.4-terminalchat ...'},
+  {type: 'line', kind: 'muted', text: 'Loading kernel 6.9.4-generic ...'},
   {type: 'line', kind: 'ok', text: '[  OK  ] Reached target Basic System.'},
   {type: 'line', kind: 'info', text: 'Bringing up secure runtime environment ...'},
   {type: 'progress', label: 'Initializing cryptographic provider', done: 'cryptographic provider ready.'},
   {type: 'line', kind: 'ok', text: '[  OK  ] Mounted encrypted storage volume.'},
   {type: 'line', kind: 'info', text: 'Updating package index from secure mirror ...'},
-  {type: 'progress', label: 'Downloading communication package', done: 'communication package downloaded.'},
-  {type: 'progress', label: 'Installing secure messaging modules', done: 'modules installed.'},
+  {type: 'progress', label: 'Downloading runtime package', done: 'runtime package downloaded.'},
+  {type: 'progress', label: 'Installing secure kernel modules', done: 'modules installed.'},
   {type: 'line', kind: 'muted', text: 'Resolving relay endpoints ...'},
   {type: 'line', kind: 'ok', text: '[  OK  ] Relay signature verified.'},
   {type: 'progress', label: 'Updating transport layer', done: 'transport layer up to date.'},
   {type: 'line', kind: 'info', text: 'Deriving session parameters ...'},
-  {type: 'progress', label: 'Initializing message store', done: 'message store initialized.'},
+  {type: 'progress', label: 'Initializing journal store', done: 'journal store initialized.'},
   {type: 'line', kind: 'ok', text: '[  OK  ] Started websocket tunnel service.'},
   {type: 'line', kind: 'ok', text: '[  OK  ] Reached target Secure Multi-User System.'},
-  {type: 'line', kind: 'muted', text: 'Starting TerminalChat session daemon ...'},
+  {type: 'line', kind: 'muted', text: 'Starting user session daemon ...'},
 ];

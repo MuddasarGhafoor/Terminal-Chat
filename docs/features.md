@@ -1,10 +1,10 @@
 # Features
 
 Everything TerminalChat does, from the point of view of the two people using it.
-This is a **concepts** document — no commands. Everything below works on **both**
-clients (desktop and mobile), which share accounts, encryption, and the relay. The
-only intentional difference is the secret reveal gesture: **Ctrl + Shift + Space
-×3** on desktop, a **two-finger swipe down** on mobile.
+This is a **concepts** document - no commands. Unless a section says "desktop
+only", it works on **both** clients (desktop and mobile), which share accounts,
+encryption, and the relay. The secret reveal gesture is **Ctrl + Shift + Space
+×3** on desktop and a **two-finger swipe down** on mobile.
 
 ## Disguise & terminal mode
 
@@ -15,17 +15,28 @@ only intentional difference is the secret reveal gesture: **Ctrl + Shift + Space
 - **Endless idle console.** After booting, it streams believable, non-repeating
   console activity forever, so it always looks like a working machine.
 - **Secret entry.** The reveal gesture opens the login. There is no on-screen hint
-  — the disguise stays clean. The same gesture from chat returns to the terminal
+  - the disguise stays clean. The same gesture from chat returns to the terminal
   **instantly**, with no confirmation or delay; the session keeps running
-  underneath, so nothing is missed.
+  underneath, so nothing is missed. Unsent text is kept.
+- **Neutral names.** The window title, app name and notifications say "Terminal"
+  and nothing about chatting.
+- **Auto-lock.** The desktop returns to the terminal after 5 minutes without use
+  (adjustable, or off). The phone does so after more than a minute away from the
+  app.
+- **Tray and startup (desktop only).** Closing the window keeps the app running in
+  the tray; the secret keys bring it back. It can also start with Windows, hidden.
+  Only one copy runs at a time.
 
 ## Authentication
 
-- **Two permanent users.** Exactly two pre-provisioned accounts. There is **no
-  sign-up, profile, or setup screen** — every launch shows the same login.
+- **Two permanent users.** Exactly two accounts, with no sign-up or profiles. They
+  come baked into the installer, or from the setup screen below.
+- **First-time setup (desktop only).** An app without an account asks for one. One
+  person creates both accounts and gets two files: a setup file the other person
+  opens in their app, and the configuration for the relay.
 - **Sign in each launch.** Username + password, verified with Argon2id, which
   unlocks your keys and your local database.
-- **Instant open.** A successful login goes straight to chat — no post-login
+- **Instant open.** A successful login goes straight to chat - no post-login
   loading animation. A wrong username or password returns the same generic
   "Authentication failed" after a short delay.
 
@@ -35,14 +46,22 @@ only intentional difference is the secret reveal gesture: **Ctrl + Shift + Space
   message (see [security.md](security.md)).
 - **Replies.** Answer any message; the reply shows a quoted preview, and tapping
   the quote jumps to and highlights the original. Only a lightweight reference is
-  stored — the original is never duplicated.
+  stored - the original is never duplicated.
+- **Edit, copy, delete.** Your own messages can be edited (marked "edited") or
+  deleted for everyone; any message can be deleted just for you. On desktop,
+  right-click a message; on the phone, press and hold it. Copy is desktop only.
 - **Delivery ticks:** `✓` sent, `✓✓` delivered, `✓✓✓` read.
+  "Read" means the chat is open in a window that is in use, not minimized or in
+  the background.
 - **Day separators** (Today / Yesterday / date) between messages.
 - **Crash-safe sending.** Messages are saved locally the moment you send, then
-  delivered when possible — so nothing is lost if the app closes or the network
+  delivered when possible - so nothing is lost if the app closes or the network
   drops.
 - **Offline delivery.** A message sent while the other person is offline is held
-  by the relay and delivered when they come back online.
+  by the relay and delivered when they come back online. If the relay restarts in
+  between, the app sends everything unread again.
+- **Long chats stay fast (desktop only).** Only the newest messages are loaded;
+  older ones appear as you scroll up. Search covers the whole history.
 
 ## Multi-device
 
@@ -51,7 +70,7 @@ only intentional difference is the secret reveal gesture: **Ctrl + Shift + Space
 - **Everything stays in sync.** A message you send from one of your devices also
   appears on your other devices, and an incoming message arrives on all of them.
 - **Online if reachable anywhere.** The other person shows **Online** if they are
-  connected on *any* device, and only **Offline** once their last device drops —
+  connected on *any* device, and only **Offline** once their last device drops -
   no flicker when they switch devices.
 - **Delivered when every device has it.** The relay keeps a message until *all* of
   the recipient's known devices have received and stored it. If a phone is off
@@ -67,28 +86,28 @@ only intentional difference is the secret reveal gesture: **Ctrl + Shift + Space
 
 ## Top bar
 
-- **Peer identity on the left** — the other user's name with their live presence
+- **Peer identity on the left** - the other user's name with their live presence
   (Online / Offline / last seen) beneath it. No avatar.
 - **Icon-only actions on the right** with tooltips: Search, Notifications, Theme,
-  Delete chat, Return to terminal.
+  Settings (desktop only), Delete chat, Return to terminal.
 - **In-bar search.** Search opens a compact box right inside the top bar and
   filters/highlights history instantly.
 
 ## Notifications
 
 - **Content-free alerts.** An incoming message shows a terminal-style notification
-  (e.g. "Secure packet received") — never a name or the message text — whenever
+  (e.g. "Secure packet received") - never a name or the message text - whenever
   you are not looking at the chat, preserving the disguise. Tapping it opens only
   the terminal; you must still do the gesture and log in.
 - **Per-device toggle.** A **Bell / BellOff** icon turns notifications on or off
-  **for this device only**. It is not synchronized — you can have them on for your
+  **for this device only**. It is not synchronized - you can have them on for your
   laptop and off for your phone. Messages still sync; only the alerts are muted.
 
 ## Composer (typing area)
 
 - **Auto-growing text box** that scrolls without a visible scrollbar.
 - **Send** with Enter (Shift+Enter for a new line), paper-plane icon.
-- **Full offline emoji picker** — all emoji, search, skin tones, and frequently
+- **Full offline emoji picker** - all emoji, search, skin tones, and frequently
   used, with no network.
 
 ## Appearance
@@ -100,8 +119,10 @@ only intentional difference is the secret reveal gesture: **Ctrl + Shift + Space
 
 ## Privacy & storage
 
-- **Encrypted local database** — even your own on-disk copy is unreadable without
+- **Encrypted local database** - even your own on-disk copy is unreadable without
   your password.
+- **Encrypted backup (desktop only).** Save the whole chat to one encrypted file and
+  restore it later, also on a new computer. Your password opens it.
 - **Password-confirmed delete** that only removes *your* local history; the other
   person's copy is untouched.
 - **No cloud, no analytics, no third-party accounts.** The relay only ever sees
@@ -109,8 +130,9 @@ only intentional difference is the secret reveal gesture: **Ctrl + Shift + Space
 
 ## Reliability
 
-- **Automatic reconnect** to the relay; a dropped connection just shows the peer
-  as Offline and recovers on its own without leaving the chat.
+- **Automatic reconnect** to the relay; a dropped connection shows "Connecting…"
+  and recovers on its own without leaving the chat. A connection that died without
+  an error is noticed within a minute.
 
 ## Deliberate non-features
 

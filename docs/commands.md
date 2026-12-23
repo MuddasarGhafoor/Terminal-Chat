@@ -178,7 +178,7 @@ Output: `dist-apps/{alpha,beta}-{desktop,mobile}/`.
 
 ## 8. Other build commands
 
-Generic single desktop installer (no baked user; uses OS config dir at runtime):
+Generic single desktop installer (no baked user; shows the setup screen on first start):
 
 ```bash
 pnpm app:build

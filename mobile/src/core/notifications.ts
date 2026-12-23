@@ -1,7 +1,7 @@
 // Content-free local notifications (mirrors desktop/src-tauri/src/notifications.rs).
 //
-// A notification NEVER contains a username or message text — just a random,
-// realistic terminal-style line — so a glance at the lock screen reveals nothing.
+// A notification NEVER contains a username or message text - just a random,
+// realistic terminal-style line - so a glance at the lock screen reveals nothing.
 // Tapping a notification launches the app to the TERMINAL screen only (see
 // AndroidManifest singleTask + App.tsx, which always starts in terminal mode);
 // the user must still perform the secret gesture and log in to reach chat.
@@ -33,7 +33,7 @@ const NOTIFICATION_POOL = [
   'Cipher stream segment received.',
 ];
 
-const TITLE_POOL = ['terminalchat', 'secure-runtime', 'sync-daemon', 'relay-agent', 'net-monitor'];
+const TITLE_POOL = ['systemd', 'secure-runtime', 'sync-daemon', 'relay-agent', 'net-monitor'];
 
 let channelReady = false;
 

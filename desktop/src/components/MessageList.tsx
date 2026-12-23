@@ -1,232 +1,127 @@
-// Scrollable message area with WhatsApp-style day separators, sent/received
-// bubble alignment, per-bubble time + tick line, optional search highlighting,
-// and WhatsApp-style replies (a quoted preview of the referenced message plus a
-// hover Reply action). Auto-scrolls to the bottom on new content unless the
-// user has scrolled up to read history.
+// Scrollable message area with day separators. Older pages load when scrolling
+// near the top, without moving what is being read. New messages scroll into
+// view unless the user has scrolled up to read history.
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { Reply } from "lucide-react";
+import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
+import { parseMessageContent } from "@shared/messageText";
 import type { Message } from "../types";
-import { formatDateSeparator, formatTime, isDifferentDay } from "../lib/format";
-import {
-  analyzeEmoji,
-  emojiSizeClass,
-  parseMessageContent,
-  replyPreview,
-  tokenizeLinks,
-} from "@shared/messageText";
-import { MessageTicks } from "./MessageTicks";
+import { formatDateSeparator, isDifferentDay } from "../lib/format";
+import { MessageBubble, type BubbleActions } from "./MessageBubble";
 
-interface MessageListProps {
+interface MessageListProps extends BubbleActions {
   messages: Message[];
+  /** Quoted messages by id; null = no longer stored. */
+  originals: ReadonlyMap<string, Message | null>;
   searchQuery: string;
+  /** The first page has arrived. */
+  loaded: boolean;
+  hasMore: boolean;
   peerName: string;
-  /** Start a reply to the given message. */
-  onReply: (msg: Message) => void;
-  /** Jump to (and briefly flash) a referenced message. */
-  onJumpToMessage: (id: string) => void;
-  /** Id of the message to flash after a jump, or null. */
+  /** Message to scroll to and highlight for a moment. */
   flashId: string | null;
+  onLoadOlder: () => void;
 }
 
-/** Split a message body into highlighted / plain segments for search. */
-function highlight(text: string, query: string): React.ReactNode {
-  const q = query.trim();
-  if (!q) return text;
-  const lower = text.toLowerCase();
-  const needle = q.toLowerCase();
-  const parts: React.ReactNode[] = [];
-  let index = 0;
-  let key = 0;
-  for (;;) {
-    const found = lower.indexOf(needle, index);
-    if (found === -1) {
-      parts.push(text.slice(index));
-      break;
-    }
-    if (found > index) parts.push(text.slice(index, found));
-    parts.push(
-      <mark key={key++} className="bubble__hl">
-        {text.slice(found, found + needle.length)}
-      </mark>
-    );
-    index = found + needle.length;
-  }
-  return parts;
-}
-
-/**
- * Render a message body: URLs become safe external links; the remaining text
- * keeps search highlighting. Emoji-only bodies skip link parsing entirely.
- */
-function renderBody(body: string, query: string, emojiOnly: boolean): React.ReactNode {
-  if (emojiOnly) return body;
-  const tokens = tokenizeLinks(body);
-  return tokens.map((tok, i) =>
-    tok.type === "link" ? (
-      <a
-        key={i}
-        className="bubble__link"
-        href={tok.href}
-        target="_blank"
-        rel="noopener noreferrer nofollow"
-      >
-        {highlight(tok.value, query)}
-      </a>
-    ) : (
-      <Fragment key={i}>{highlight(tok.value, query)}</Fragment>
-    )
-  );
-}
+/** Load the next page when this close to the top. */
+const LOAD_DISTANCE = 600;
 
 export function MessageList({
   messages,
+  originals,
   searchQuery,
+  loaded,
+  hasMore,
   peerName,
-  onReply,
-  onJumpToMessage,
   flashId,
+  onLoadOlder,
+  ...actions
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
-  // Live map of message id -> row element, for jump-to-original scrolling.
-  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  // Where the view was before the list changed.
+  const before = useRef<{ firstId?: string; height: number; top: number }>({ height: 0, top: 0 });
 
-  // Parse every message once: strip the reply header into { replyToId, body }.
-  const parsed = useMemo(() => {
-    const map = new Map<string, ReturnType<typeof parseMessageContent>>();
-    for (const m of messages) map.set(m.id, parseMessageContent(m.content));
-    return map;
-  }, [messages]);
+  const remember = () => {
+    const el = scrollRef.current;
+    if (el) before.current = { firstId: messages[0]?.id, height: el.scrollHeight, top: el.scrollTop };
+  };
 
-  // Track whether the user is pinned to the bottom.
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    stickToBottom.current = distance < 80;
+    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    remember();
+    if (hasMore && el.scrollTop < LOAD_DISTANCE) onLoadOlder();
   };
 
-  // Auto-scroll to bottom when appropriate (and always on first render).
   useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const { firstId, height, top } = before.current;
     if (stickToBottom.current) {
-      bottomRef.current?.scrollIntoView({ block: "end" });
+      el.scrollTop = el.scrollHeight;
+    } else if (firstId && messages[0]?.id !== firstId && messages.some((m) => m.id === firstId)) {
+      // Older messages were added above: keep the same ones in view.
+      el.scrollTop = top + (el.scrollHeight - height);
     }
+    remember();
   }, [messages]);
 
+  // A page that does not fill the window cannot be scrolled, so go on loading.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
+    const el = scrollRef.current;
+    if (hasMore && el && el.scrollHeight <= el.clientHeight + LOAD_DISTANCE) onLoadOlder();
+  }, [messages, hasMore, onLoadOlder]);
+
+  // Keep the newest message in view when the window or the composer resizes.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
-  // Scroll the flashed (jumped-to) message into view.
   useEffect(() => {
     if (!flashId) return;
-    rowRefs.current.get(flashId)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    stickToBottom.current = false;
+    scrollRef.current
+      ?.querySelector(`[data-message-id="${CSS.escape(flashId)}"]`)
+      ?.scrollIntoView({ block: "center" });
   }, [flashId]);
-
-  const needle = searchQuery.trim().toLowerCase();
-  const filtered = needle
-    ? messages.filter((m) => (parsed.get(m.id)?.body ?? m.content).toLowerCase().includes(needle))
-    : messages;
 
   return (
     <div className="messages" ref={scrollRef} onScroll={onScroll}>
       <div className="messages__inner">
-        {filtered.length === 0 && (
+        {loaded && messages.length === 0 && (
           <div className="messages__empty">
-            {searchQuery.trim()
-              ? "No messages match your search."
-              : "No messages yet. Say hello — end to end encrypted."}
+            {searchQuery ? "No messages match your search." : "No messages yet. Say hello, end-to-end encrypted."}
           </div>
         )}
 
-        {filtered.map((msg, i) => {
-          const prev = filtered[i - 1];
-          const showSeparator = !prev || isDifferentDay(prev.timestamp, msg.timestamp);
-          const { replyToId, body } = parsed.get(msg.id) ?? { replyToId: null, body: msg.content };
-          const emoji = analyzeEmoji(body);
-          const emojiClass = emojiSizeClass(emoji);
-
-          // Resolve the quoted original (if this message is a reply).
-          let quote: { name: string; text: string; available: boolean } | null = null;
-          if (replyToId) {
-            const original = messages.find((m) => m.id === replyToId);
-            if (original) {
-              const origBody = parsed.get(original.id)?.body ?? original.content;
-              quote = {
-                name: original.direction === "out" ? "You" : peerName,
-                text: replyPreview(origBody),
-                available: true,
-              };
-            } else {
-              quote = { name: "", text: "Original message unavailable", available: false };
-            }
-          }
-
-          const bubble = (
-            <div className={`bubble bubble--${msg.direction} ${emojiClass} ${msg.id === flashId ? "is-flash" : ""}`}>
-              {quote && (
-                <button
-                  type="button"
-                  className="bubble__quote"
-                  onClick={() => quote?.available && onJumpToMessage(replyToId!)}
-                  disabled={!quote.available}
-                >
-                  {quote.name && <span className="bubble__quote-name">{quote.name}</span>}
-                  <span className="bubble__quote-text">{quote.text}</span>
-                </button>
-              )}
-              <div className="bubble__text">{renderBody(body, searchQuery, Boolean(emojiClass))}</div>
-              <div className="bubble__meta">
-                <span className="bubble__time">{formatTime(msg.timestamp)}</span>
-                {msg.direction === "out" && <MessageTicks status={msg.status} />}
-              </div>
-            </div>
-          );
-
-          const replyBtn = (
-            <button
-              type="button"
-              className="bubble__reply-btn"
-              onClick={() => onReply(msg)}
-              title="Reply"
-              aria-label="Reply to message"
-            >
-              <Reply size={16} />
-            </button>
-          );
-
+        {messages.map((msg, i) => {
+          const prev = messages[i - 1];
+          const replyToId = parseMessageContent(msg.content).replyToId;
           return (
-            <div key={msg.id}>
-              {showSeparator && (
+            <Fragment key={msg.id}>
+              {(!prev || isDifferentDay(prev.timestamp, msg.timestamp)) && (
                 <div className="day-separator">
                   <span>{formatDateSeparator(msg.timestamp)}</span>
                 </div>
               )}
-              <div
-                className={`bubble-row bubble-row--${msg.direction}`}
-                ref={(el) => {
-                  if (el) rowRefs.current.set(msg.id, el);
-                  else rowRefs.current.delete(msg.id);
-                }}
-              >
-                {msg.direction === "out" ? (
-                  <>
-                    {replyBtn}
-                    {bubble}
-                  </>
-                ) : (
-                  <>
-                    {bubble}
-                    {replyBtn}
-                  </>
-                )}
-              </div>
-            </div>
+              <MessageBubble
+                message={msg}
+                original={replyToId ? originals.get(replyToId) : undefined}
+                searchQuery={searchQuery}
+                peerName={peerName}
+                flash={msg.id === flashId}
+                {...actions}
+              />
+            </Fragment>
           );
         })}
-        <div ref={bottomRef} />
       </div>
     </div>
   );
