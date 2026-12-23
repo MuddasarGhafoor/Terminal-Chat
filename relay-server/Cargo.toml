@@ -1,0 +1,43 @@
+# TerminalChat relay server.
+#
+# A deliberately minimal, zero-knowledge WebSocket relay:
+#   * authenticates the two configured users by token digest,
+#   * forwards opaque ciphertext envelopes,
+#   * queues messages IN MEMORY ONLY while the recipient cannot store them,
+#   * deletes queued messages the moment the recipient confirms storage,
+#   * broadcasts presence and generates delivery receipts.
+# It never persists anything to disk and can never decrypt anything.
+
+[package]
+name = "terminalchat-relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "terminalchat_relay"
+path = "src/lib.rs"
+
+[[bin]]
+name = "terminalchat-relay"
+path = "src/main.rs"
+
+[dependencies]
+terminalchat-proto = { path = "../proto" }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
+futures-util = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+subtle = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+sha2 = { workspace = true }
+hex = { workspace = true }

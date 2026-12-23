@@ -1,0 +1,18 @@
+diff --git a/android/src/main/java/com/poowf/argon2/RNArgon2Module.java b/android/src/main/java/com/poowf/argon2/RNArgon2Module.java
+index 03cc90d6f07c81ffe94b0cac4cc84ee608a31cba..259ea5d27c58c54a099304554d3f597da0219eab 100644
+--- a/android/src/main/java/com/poowf/argon2/RNArgon2Module.java
++++ b/android/src/main/java/com/poowf/argon2/RNArgon2Module.java	
+@@ -33,7 +33,12 @@ public class RNArgon2Module extends ReactContextBaseJavaModule {
+     public void argon2(String password, String salt, ReadableMap config, Promise promise) {
+         try {
+             final byte[] passwordBytes = password.getBytes("UTF-8");
+-            final byte[] saltBytes = salt.getBytes("UTF-8");
++            // TerminalChat interop patch: the desktop (keytool / crypto.rs) derives
++            // keys from the RAW salt bytes. The JS side passes those bytes as a
++            // standard base64 string, so decode them here instead of hashing the
++            // base64 characters' UTF-8 bytes. This makes Argon2id byte-identical
++            // with the desktop, so a desktop-provisioned identity decrypts on mobile.
++            final byte[] saltBytes = android.util.Base64.decode(salt, android.util.Base64.DEFAULT);
+ 
+             Integer iterations = config.hasKey("iterations") ? new Integer(config.getInt("iterations")) : new Integer(2);
+             Integer memory = config.hasKey("memory") ? new Integer(config.getInt("memory")) : new Integer(32 * 1024);

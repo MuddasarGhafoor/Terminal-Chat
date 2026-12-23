@@ -1,0 +1,102 @@
+# Security
+
+How TerminalChat protects your messages and your password, in plain language. This
+is a **concepts** document — no commands. The exact algorithms live in the code
+comments (`desktop/src-tauri/src/crypto.rs` and the matching `mobile/src/core/
+crypto.ts`), which are byte-for-byte compatible so a message sealed on one client
+opens on the other.
+
+## The three protections at a glance
+
+1. **End-to-end encryption** — only the two people can read messages.
+2. **Password hashing** — your password is never stored as plain text.
+3. **Encrypted local storage** — even the copy on your own disk is scrambled.
+
+## 1. End-to-end encryption (messages in transit)
+
+- Each **user** (not each device) has a permanent **X25519 key pair**: a public
+  key everyone can know, and a private key kept secret. The two public keys are
+  shared **in advance** inside the config, so the two users already trust each
+  other — there is no risk of trusting a stranger on first contact.
+- When you log in, the app combines your private key and the other person's public
+  key to compute **one shared conversation key** (X25519 key agreement, then
+  HKDF-SHA256). Both sides independently compute the *same* key without ever
+  sending it anywhere. The key is derived from the **sorted pair of usernames**, so
+  every device a user owns derives the identical key — which is what lets a person
+  read the conversation on both their laptop and their phone.
+- Every message is sealed with **AES-256-GCM** using that key and a fresh random
+  nonce. Extra data (sender, recipient, message id, time) is bound into the seal,
+  so a sealed message cannot be replayed in a different context or swapped for
+  another.
+- The **relay only ever sees the sealed version** — it has no keys and cannot read
+  anything.
+
+## 2. Password hashing
+
+Your password is never stored directly. It is turned into a **hash** — a one-way
+scramble that cannot be reversed — using **Argon2id** (a strong, slow,
+memory-hard method: 64 MiB, 3 passes). There is one permanent hash per user,
+created during provisioning by the keytool and stored in that user's config.
+
+The same password also derives (via Argon2id with separate salts) the key that
+unlocks your private key and the key that encrypts your local database. Every
+login is verified by the app's core, which is what unlocks those — the UI never
+stores or checks the password itself.
+
+## 3. Encrypted local storage
+
+- **Messages on disk:** before any message is written to the local database, it is
+  encrypted **again** with a **database key** derived from your password. So the
+  database file is unreadable without your password. Each device keeps its own
+  encrypted database.
+- **Your private key on disk:** stored in `identity.json` **encrypted with your
+  password** (AES-256-GCM). Useless to anyone who copies the file.
+- **Small UI state** (theme, recent emoji, the notification toggle) is the only
+  thing stored outside the encrypted database — and it holds no password, message
+  text, or keys.
+
+## What the relay can and cannot see
+
+| The relay **can** see | The relay **cannot** see |
+| --- | --- |
+| That two users are connected, and on how many devices | Your password |
+| Who is online / last seen | Your private key |
+| Encrypted message blobs, ids, timestamps | The actual message text |
+| Which user (and device) a blob is addressed to | Anything decrypted |
+
+The relay authenticates apps with a per-user **token**, but it only ever stores
+the token's **SHA-256 digest**, not the token itself — so even a full compromise
+of the relay host does not reveal a usable token or any message content. The relay
+also keeps everything in **RAM only**; a restart wipes all queued blobs.
+
+## Link safety
+
+When a message contains a web address, the shared message logic turns it into a
+link carefully: only `http(s)`/`www.` addresses become links (never `javascript:`
+or other schemes), every link is forced absolute, and links open with
+`rel="noopener noreferrer nofollow"` so the opened page cannot control the app.
+
+## Replies
+
+A reply carries only the **id** of the message it answers, embedded inside the
+normal content and sealed with the same AES-256-GCM encryption. The relay still
+sees only ciphertext — the reply reference never leaves your device in the clear.
+
+## Good habits
+
+- Use a strong, unique password. There is **no password recovery** by design — the
+  password is what unlocks all the encryption.
+- Keep `identity.json` and the relay token private; distribute config out of band.
+- Always use `wss://` (encrypted WebSocket) for a real, internet-facing relay.
+  Plain `ws://` is for localhost/development only.
+
+## Honest limitations
+
+- This is a two-person tool with **manually shared keys**. It is not a
+  general-purpose secure messenger and has **not** had a formal security audit.
+- There is no forward secrecy: the conversation key is static (derived once from
+  the two identities). Compromise of a private key exposes past messages that were
+  captured. This is a deliberate simplicity trade-off for a two-person tool.
+- The Argon2id password check and the encrypted key/database are what actually
+  protect your data at rest; an unlocked, logged-in session on an unattended device
+  is readable, so lock or close it when away.

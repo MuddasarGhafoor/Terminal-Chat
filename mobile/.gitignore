@@ -1,0 +1,32 @@
+# React Native / Node
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Metro
+.metro-health-check*
+metro.config.js.bak
+
+# Android
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/.cxx/
+android/app/release/
+*.keystore
+!debug.keystore
+*.apk
+*.aab
+
+# Bundles
+*.jsbundle
+
+# Env / secrets — user identity + config are provisioned onto the device,
+# never committed.
+.env
+.env.local
+device-config/
+
+# OS noise
+.DS_Store

@@ -1,0 +1,13 @@
+# Shared wire-protocol crate: frame definitions exchanged between the
+# desktop application and the relay server over WebSocket (JSON text frames).
+
+[package]
+name = "terminalchat-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

@@ -1,0 +1,34 @@
+{
+  "name": "terminalchat",
+  "private": true,
+  "version": "1.0.0",
+  "description": "TerminalChat - private secure desktop messenger between exactly two predefined users",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "dev:user-a": "cross-env TERMINALCHAT_CONFIG_DIR=../config/alpha tauri dev",
+    "dev:user-b": "cross-env TERMINALCHAT_CONFIG_DIR=../config/beta tauri dev",
+    "build:app": "tauri build"
+  },
+  "dependencies": {
+    "@emoji-mart/data": "^1.2.1",
+    "@emoji-mart/react": "^1.1.1",
+    "@tauri-apps/api": "^2.5.0",
+    "emoji-mart": "^5.6.0",
+    "lucide-react": "^1.25.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0",
+    "@types/react": "^18.3.20",
+    "@types/react-dom": "^18.3.6",
+    "@vitejs/plugin-react": "^4.4.1",
+    "cross-env": "^7.0.3",
+    "typescript": "^5.7.3",
+    "vite": "^6.3.5"
+  }
+}

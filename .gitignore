@@ -1,0 +1,48 @@
+# Node
+node_modules/
+dist/
+
+# Rust
+target/
+
+# Tauri generated schemas
+desktop/src-tauri/gen/
+
+# Local environment
+.env
+.env.local
+
+# Generated demo configuration (contains relay tokens and identities).
+# Commit only if this repository is private to the two users.
+config/
+
+# Per-user config staged into the desktop installer at build time (secrets).
+# The directory itself is kept via .gitkeep; the copied config is not.
+desktop/src-tauri/bundled-config/*.json
+
+# Provisioned mobile config (copied from config/ by provision-mobile).
+mobile/src/config/*.json
+
+# Collected installable apps produced by `pnpm build:all`.
+dist-apps/
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# TypeScript / build incremental caches
+*.tsbuildinfo
+
+# Scratch / personal notes (not part of the project)
+/txt
+scratch/
+*.local.md

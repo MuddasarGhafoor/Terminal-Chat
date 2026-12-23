@@ -1,0 +1,6 @@
+target/
+**/node_modules/
+desktop/dist/
+mobile/android/
+*.log
+.git/

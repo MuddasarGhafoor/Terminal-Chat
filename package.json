@@ -1,0 +1,25 @@
+{
+  "name": "terminalchat-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "TerminalChat monorepo — desktop app, mobile app, shared code, relay server, keytool, and shared proto.",
+  "scripts": {
+    "setup:demo": "cargo run --release -p terminalchat-keytool -- demo --out config",
+    "relay": "cargo run --release -p terminalchat-relay -- --config config/relay.config.json",
+    "keytool": "cargo run --release -p terminalchat-keytool --",
+    "icons": "node scripts/generate-icons.mjs",
+    "dev:setup": "node scripts/dev-setup.mjs",
+    "build:all": "node scripts/build-all.mjs",
+    "build:all:desktop": "node scripts/build-all.mjs --desktop-only",
+    "build:all:mobile": "node scripts/build-all.mjs --mobile-only",
+    "desktop:dev": "pnpm -C desktop dev",
+    "desktop:build": "pnpm -C desktop build",
+    "desktop:tauri": "pnpm -C desktop tauri",
+    "app:build": "pnpm -C desktop build:app",
+    "dev:user-a": "pnpm -C desktop dev:user-a",
+    "dev:user-b": "pnpm -C desktop dev:user-b",
+    "provision:mobile": "node scripts/provision-mobile.mjs",
+    "provision:mobile:user-a": "node scripts/provision-mobile.mjs alpha",
+    "provision:mobile:user-b": "node scripts/provision-mobile.mjs beta"
+  }
+}

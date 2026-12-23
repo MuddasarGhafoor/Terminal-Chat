@@ -1,0 +1,46 @@
+# The TerminalChat desktop application backend (Tauri 2).
+
+[package]
+name = "terminalchat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Private secure desktop messenger between exactly two predefined users"
+
+[lib]
+name = "terminalchat_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+terminalchat-proto = { path = "../../proto" }
+tauri = { version = "2", features = [] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-window-state = "2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
+# Enables the rustls `ring` crypto provider feature so a process-wide default
+# provider exists for TLS (wss://) relay connections; see the install_default
+# call in lib.rs. Without this, rustls 0.23 cannot select a provider and panics.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+futures-util = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+argon2 = { workspace = true }
+aes-gcm = { workspace = true }
+x25519-dalek = { workspace = true }
+hkdf = { workspace = true }
+sha2 = { workspace = true }
+rand = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+uuid = { workspace = true }
+zeroize = { workspace = true }
+rusqlite = { version = "0.32", features = ["bundled"] }

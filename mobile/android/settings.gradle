@@ -1,0 +1,15 @@
+rootProject.name = "TerminalChat"
+
+// React Native 0.74 autolinking. `applyNativeModulesSettingsGradle` reads the
+// autolinking config (via the RN CLI) and registers every native module the JS
+// depends on (op-sqlite, notifee, gesture-handler, argon2, svg, safe-area-context,
+// async-storage, get-random-values). This is the mechanism that ships with RN
+// 0.74; the newer `com.facebook.react.settings` plugin / autolinkLibrariesFromCommand()
+// API does not exist until RN 0.75.
+apply from: file("../node_modules/@react-native-community/cli-platform-android/native_modules.gradle"); applyNativeModulesSettingsGradle(settings)
+
+include ":app"
+
+// Build the React Native Gradle plugin as an included (composite) build so the
+// `com.facebook.react` plugins used by :app and the root project resolve.
+includeBuild("../node_modules/@react-native/gradle-plugin")

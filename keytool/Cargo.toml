@@ -1,0 +1,33 @@
+# Developer CLI for TerminalChat credential management.
+#
+# Subcommands:
+#   hash-password  - produce an Argon2id PHC hash for app.config.json
+#   gen-identity   - generate a user's X25519 identity (encrypted private key)
+#   token          - generate a relay auth token + its SHA-256 digest
+#   demo           - generate a complete two-user + relay demo configuration
+
+[package]
+name = "terminalchat-keytool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "terminalchat-keytool"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+argon2 = { workspace = true }
+aes-gcm = { workspace = true }
+x25519-dalek = { workspace = true }
+sha2 = { workspace = true }
+rand = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+zeroize = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+rpassword = "7"

@@ -1,0 +1,23 @@
+{
+  "extends": "@react-native/typescript-config/tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    // The extended RN config sets types: ["react-native", "jest"], but this
+    // project ships no jest suite (and no @types/jest), so drop jest to keep
+    // `tsc --noEmit` clean.
+    "types": ["react-native"],
+    // No baseUrl: with moduleResolution "bundler" (from the base config) these
+    // path mappings resolve relative to this tsconfig, and baseUrl is legacy.
+    "paths": {
+      "@shared": ["../shared/index.ts"],
+      "@shared/*": ["../shared/*"]
+    }
+  },
+  "include": ["src", "../shared"],
+  "exclude": ["node_modules", "android", "ios"]
+}

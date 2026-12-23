@@ -1,0 +1,79 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+/**
+ * React Native Gradle configuration. Autolinking wires every native module the
+ * JS side depends on (op-sqlite, notifee, gesture-handler, argon2, etc.).
+ */
+react {
+    // JS entry is index.js at the project root; RN's defaults (root = "../",
+    // reactNativeDir = ../node_modules/react-native, cliFile = .../cli.js) apply.
+    // In RN 0.74 the per-app autolinking is wired by applyNativeModulesAppBuildGradle
+    // at the bottom of this file, not by a call inside this block.
+}
+
+def enableProguardInReleaseBuilds = false
+def jscFlavor = 'org.webkit:android-jsc:+'
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    namespace "com.terminalchat.mobile"
+
+    defaultConfig {
+        applicationId "com.terminalchat.mobile"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        debug {
+            // The RN template ships a shared debug keystore. Generate one with:
+            //   keytool -genkeypair -v -storetype PKCS12 -keystore debug.keystore \
+            //     -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            //     -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            // For a real release, configure your own upload keystore here.
+            signingConfig signingConfigs.debug
+            minifyEnabled enableProguardInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging false
+        }
+    }
+}
+
+dependencies {
+    implementation("com.facebook.react:react-android")
+
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    } else {
+        implementation jscFlavor
+    }
+}
+
+// RN 0.74 per-app autolinking: adds every autolinked native module as a project
+// dependency of :app and wires their native build. Must run after the android {}
+// block is configured.
+apply from: file("../../node_modules/@react-native-community/cli-platform-android/native_modules.gradle"); applyNativeModulesAppBuildGradle(project)

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Debug-only overlay: allow cleartext HTTP so the app can load the JS
+         bundle from the Metro dev server (http://localhost:8081 via `adb reverse`).
+         Not merged into release builds, which run the bundled JS and stay
+         cleartext-free. This is the standard React Native template debug manifest. -->
+    <application
+        android:usesCleartextTraffic="true"
+        tools:targetApi="28"
+        tools:ignore="GoogleAppIndexingWarning" />
+</manifest>
