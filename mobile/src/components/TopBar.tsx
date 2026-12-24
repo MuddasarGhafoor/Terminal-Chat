@@ -1,8 +1,8 @@
 import React from 'react';
 import {Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
-import {Bell, BellOff, Search, Settings, Star, Terminal as TerminalIcon, X} from 'lucide-react-native';
+import {Bell, BellOff, Lock, Search, Settings, Star, X} from 'lucide-react-native';
 import type {PeerStatus, PresenceState} from '@shared/types';
-import type {ThemeColors} from '../theme/theme';
+import {FONT_MONO, TERMINAL, type ThemeColors} from '../theme/theme';
 import {formatLastSeen} from '../lib/format';
 
 interface Props {
@@ -18,7 +18,9 @@ interface Props {
   onToggleNotifications: () => void;
   onStarred: () => void;
   onSettings: () => void;
-  onReturnToTerminal: () => void;
+  /** Go to the next view; only a word in the terminal view. */
+  onView: () => void;
+  onLock: () => void;
 }
 
 function presenceLabel(state: PresenceState, lastSeen: number | null): string {
@@ -39,10 +41,41 @@ export function TopBar({
   onToggleNotifications,
   onStarred,
   onSettings,
-  onReturnToTerminal,
+  onView,
+  onLock,
 }: Props) {
   const online = peer.connected && peer.state !== 'OFFLINE';
   const iconColor = colors.fgDim;
+  const status = !peer.connected ? 'Connecting…' : typing ? 'typing…' : presenceLabel(peer.state, peer.lastSeen);
+
+  if (colors.terminal && !searchOpen) {
+    const words: [string, string, () => void][] = [
+      ['search', 'Search', onToggleSearch],
+      ['starred', 'Starred messages', onStarred],
+      [
+        notificationsEnabled ? 'alerts:on' : 'alerts:off',
+        notificationsEnabled ? 'Disable notifications' : 'Enable notifications',
+        onToggleNotifications,
+      ],
+      ['view', 'Next view', onView],
+      ['settings', 'Settings', onSettings],
+      ['lock', 'Lock the chat', onLock],
+    ];
+    return (
+      <View style={[styles.console, {backgroundColor: colors.bgPanel, borderBottomColor: colors.border}]}>
+        <Text style={[styles.word, {color: online ? colors.accent : colors.fgDim}]} numberOfLines={1}>
+          <Text style={[styles.consoleName, {color: TERMINAL.cyan}]}>{peerName}</Text> [{status}]
+        </Text>
+        <View style={styles.words}>
+          {words.map(([word, label, run]) => (
+            <Pressable key={label} onPress={run} hitSlop={{top: 8, bottom: 10, left: 5, right: 5}} accessibilityLabel={label}>
+              <Text style={[styles.word, {color: iconColor}]}>{word}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.bar, {backgroundColor: colors.bgPanel, borderBottomColor: colors.border}]}>
@@ -81,7 +114,7 @@ export function TopBar({
                   {color: typing ? colors.accent : colors.fgDim, fontFamily: colors.font},
                 ]}
                 numberOfLines={1}>
-                {!peer.connected ? 'Connecting…' : typing ? 'typing…' : presenceLabel(peer.state, peer.lastSeen)}
+                {status}
               </Text>
             </View>
           </View>
@@ -105,10 +138,10 @@ export function TopBar({
             </Pressable>
             <Pressable
               style={styles.iconBtn}
-              onPress={onReturnToTerminal}
+              onPress={onLock}
               hitSlop={6}
-              accessibilityLabel="Return to terminal">
-              <TerminalIcon size={20} color={iconColor} />
+              accessibilityLabel="Lock the chat">
+              <Lock size={20} color={iconColor} />
             </Pressable>
           </View>
         </>
@@ -127,6 +160,16 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 1,
   },
+  console: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 9,
+    gap: 9,
+    borderBottomWidth: 1,
+  },
+  consoleName: {fontSize: 14, fontWeight: '700'},
+  words: {flexDirection: 'row', flexWrap: 'wrap', gap: 14},
+  word: {fontFamily: FONT_MONO, fontSize: 12.5},
   identity: {
     flexShrink: 1,
     justifyContent: 'center',

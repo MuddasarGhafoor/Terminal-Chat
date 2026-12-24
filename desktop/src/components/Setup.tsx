@@ -3,6 +3,7 @@
 
 import { useRef, useState } from "react";
 import { api, errorText } from "../api";
+import { useEscape } from "../hooks/useEscape";
 
 interface SetupProps {
   /** The account was written; reload what the backend reports. */
@@ -40,6 +41,8 @@ export function Setup({ onAccountReady, onClose }: SetupProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEscape(onClose, step === "choose" && !busy);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -79,7 +82,7 @@ export function Setup({ onAccountReady, onClose }: SetupProps) {
     <div className="auth-overlay" role="dialog" aria-modal="true" aria-label="First-time setup">
       <form className="auth-box auth-box--wide" onSubmit={create}>
         <div className="auth-box__header">
-          <span className="auth-box__prompt">user@localhost:~$</span> setup
+          <span className="auth-box__prompt">C:\Users\Guest&gt;</span>setup
         </div>
 
         {step === "choose" && (
@@ -91,10 +94,14 @@ export function Setup({ onAccountReady, onClose }: SetupProps) {
             <input ref={fileRef} type="file" accept=".json" hidden onChange={importFile} />
             {error && <div className="auth-box__error">{error}</div>}
             <div className="auth-box__actions">
+              <button type="button" className="auth-btn auth-btn--ghost" disabled={busy} onClick={onClose}>
+                Cancel
+              </button>
               <button
                 type="button"
                 className="auth-btn auth-btn--ghost"
                 disabled={busy}
+                autoFocus
                 onClick={() => fileRef.current?.click()}
               >
                 Open setup file
@@ -140,7 +147,7 @@ export function Setup({ onAccountReady, onClose }: SetupProps) {
               ))}
             </div>
             <p className="auth-box__text">
-              Passwords need at least 10 characters and cannot be changed or recovered later.
+              Passwords need at least 10 characters and cannot be recovered when they are forgotten.
             </p>
             {error && <div className="auth-box__error">{error}</div>}
             <div className="auth-box__actions">

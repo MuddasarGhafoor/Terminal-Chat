@@ -30,7 +30,7 @@ import {
   transportAad,
 } from './crypto';
 import {MessageStore} from './db';
-import {ensureNotificationSetup, showActivityNotification} from './notifications';
+import {ensureNotificationSetup, notifyNewMessage} from './notifications';
 import {loadNotificationsEnabled, loadOrCreateDeviceId, saveNotificationsEnabled} from './prefs';
 import {RelayClient} from './relay';
 import {base64ToBytes, bytesToBase64, bytesToUtf8, utf8ToBytes} from '../lib/encoding';
@@ -473,7 +473,7 @@ class TerminalChatCore {
 
   private notifyIfAway(): void {
     if (!this.isReading() && this.notificationsEnabled) {
-      void showActivityNotification();
+      void notifyNewMessage();
     }
   }
 

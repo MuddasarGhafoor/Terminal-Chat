@@ -53,9 +53,9 @@ desktop/
 ├── index.html             # frontend entry HTML
 ├── src/                   # ── FRONTEND (React + TypeScript) - UI only, no network/keys
 │   ├── main.tsx           #   React entry
-│   ├── App.tsx            #   mode state machine: terminal → auth → chat
+│   ├── App.tsx            #   start screen or chat
 │   ├── api.ts             #   the ONLY bridge to the backend (invoke commands, listen to events)
-│   ├── components/        #   Terminal, AuthPrompt, Setup, Chat, TopBar, MessageList, Composer, dialogs, …
+│   ├── components/        #   StartScreen, Setup, Chat, TopBar, MessageList, TerminalInput, Composer, dialogs, …
 │   ├── hooks/             #   React hooks
 │   ├── lib/               #   small frontend helpers
 │   ├── assets/            #   logo.svg, the source of the app icons (`pnpm icons`)
@@ -69,7 +69,7 @@ desktop/
     ├── bundled-config/    #   (build-time) a user's config is staged here and bundled into the installer
     └── src/
         ├── main.rs        #   binary entry → calls lib::run()
-        ├── lib.rs         #   startup wiring: plugins, state, shortcut, relay task, IPC handlers
+        ├── lib.rs         #   startup wiring: plugins, state, tray, relay task, IPC handlers
         ├── commands.rs    #   the IPC surface the frontend calls (login, send_message, …)
         ├── config.rs      #   loads app.config.json + identity.json (env → bundled → OS dir)
         ├── crypto.rs      #   Argon2id · X25519 · HKDF · AES-256-GCM (unit-tested)
@@ -84,13 +84,13 @@ desktop/
         ├── window.rs      #   show/hide the window, tray icon
         ├── settings.rs    #   settings of this device
         ├── notifications.rs#  content-free notifications
-        ├── shortcut.rs    #   global Ctrl+Shift+Space ×3 detection (+ in-window fallback), panic key
+        ├── shortcut.rs    #   the panic key
         ├── state.rs       #   in-memory app state (session, relay handle, presence, prefs)
         └── error.rs       #   error types
 ```
 
 **Where do I change…**
-- **How the chat/login/terminal looks or behaves (UI):** `desktop/src/` - `components/` + `App.tsx`. Nothing here touches the network or keys directly; it all goes through `api.ts`.
+- **How the start screen or the chat looks or behaves (UI):** `desktop/src/` - `components/` + `App.tsx`. Nothing here touches the network or keys directly; it all goes through `api.ts`.
 - **What the backend can do (a new IPC action):** add a command in `commands.rs`, register it in the `invoke_handler!` list in `lib.rs`, then call it from `api.ts`.
 - **Relay/connection behavior (reconnect, framing, presence):** `ws_client.rs`.
 - **Crypto or DB format:** `crypto.rs` / `db.rs` - **must stay byte-compatible with mobile's `core/crypto.ts` / `core/db.ts`** or the two clients stop interoperating.
@@ -107,11 +107,11 @@ that match the desktop **exactly**.
 ```
 mobile/
 ├── package.json           # mobile scripts: android, start, build:android, typecheck, lint
-├── index.js               # entry: crypto + gesture polyfills, then App
+├── index.js               # entry: crypto polyfill, then App
 ├── patches/               # react-native-argon2 salt patch (keeps Argon2id identical to desktop)
 ├── android/               # Gradle project (Kotlin, manifest, adaptive icon, debug.keystore)
 └── src/
-    ├── App.tsx            #   mode state machine + the two-finger reveal gesture
+    ├── App.tsx            #   start screen or chat
     ├── config/            #   app.config.json + identity.json (PROVISIONED in at build time)
     ├── core/              #   the "backend", in TypeScript:
     │   ├── session.ts     #     the heart: ties config/crypto/db/relay/notifications together
@@ -119,18 +119,18 @@ mobile/
     │   ├── crypto.ts      #     @noble/* + native Argon2id - mirrors desktop crypto.rs
     │   ├── db.ts          #     op-sqlite, same schema + sealing as desktop db.rs
     │   ├── relay.ts       #     relay WebSocket client - mirrors ws_client.rs
-    │   ├── notifications.ts#     content-free local notifications + Bell toggle
+    │   ├── notifications.ts#     content-free local notifications
     │   ├── attempts.ts    #     waiting times after wrong passwords
     │   └── prefs.ts       #     local device prefs (look, notify)
-    ├── components/        #   Terminal, AuthPrompt, Chat, TopBar, MessageList, … (mirror desktop)
-    ├── lib/               #   encoding, rand, format, terminalFeed, emojiData
+    ├── components/        #   StartScreen, Chat, TerminalInput, TopBar, MessageList, … (mirror desktop)
+    ├── lib/               #   encoding, rand, format, emojiData, useComposer
     ├── theme/             #   colors ported 1:1 from the desktop stylesheet
     └── types/             #   types
 ```
 
 **Where do I change…**
 - **Mobile UI:** `mobile/src/components/` + `App.tsx`.
-- **The reveal gesture:** `App.tsx` (`PanGestureHandler`, currently two-finger swipe down).
+- **The start lines and commands:** `shared/console.ts`, for both apps.
 - **Connection/crypto/DB:** `core/relay.ts` / `core/crypto.ts` / `core/db.ts` - keep parity with the desktop equivalents.
 - **Which user an APK is:** you don't edit `src/config/` by hand - `scripts/provision-mobile.mjs` (and `build:all`) copy the right `config/<user>/*` in.
 
@@ -147,7 +147,7 @@ change here affects desktop, mobile, and the relay at once.**
 shared/            # TypeScript, imported by BOTH desktop (@shared alias) and mobile
 ├── protocol.ts    #   wire frames (Hello, Message, ReadAck, presence, …)
 ├── messageText.ts #   reply/change/emoji/link/formatting parsing (identical on both clients)
-├── shell.ts       #   the pretend shell of the terminal
+├── console.ts     #   start lines, commands and line styles of the terminal
 ├── types.ts       #   shared types
 └── index.ts       #   re-exports
 

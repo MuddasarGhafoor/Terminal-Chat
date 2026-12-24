@@ -1,38 +1,29 @@
 // Root component and application state machine, mirroring the desktop App.tsx.
 //
-// Modes: terminal (idle disguise) -> auth (secret gesture performed) -> chat.
-// The terminal is the default screen. A two-finger swipe from top to bottom
-// reveals the login (the mobile equivalent of the desktop Ctrl+Shift+Space ×3).
-// A successful login opens chat immediately - no splash, onboarding, or loader.
+// There are two screens: the start screen, a console that asks for the password
+// after a command, and the chat. Locking goes back to the start screen, while the
+// connection stays alive.
 
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {AppState, StatusBar, StyleSheet, View} from 'react-native';
-import {
-  PanGestureHandler,
-  State,
-  type PanGestureHandlerStateChangeEvent,
-} from 'react-native-gesture-handler';
-import {GestureHandlerRootView} from 'react-native-gesture-handler';
+import {AppState, StatusBar, StyleSheet} from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 
 import {DEFAULT_LOOK, type Look} from '@shared/types';
 import {core, type Bootstrap} from './core/session';
 import {loadLook, saveLook} from './core/prefs';
 import {colorsFor, TERMINAL} from './theme/theme';
-import {Terminal} from './components/Terminal';
-import {AuthPrompt} from './components/AuthPrompt';
+import {StartScreen, type Goal} from './components/StartScreen';
 import {Chat} from './components/Chat';
 
-type Mode = 'terminal' | 'auth' | 'chat';
-
-/** Away (or screen off) for longer than this returns to the terminal. */
+/** Away (or screen off) for longer than this locks the chat. */
 const LOCK_AFTER_MS = 60_000;
 
 export default function App() {
-  const [mode, setMode] = useState<Mode>('terminal');
+  /** Set while the chat is open. */
+  const [chat, setChat] = useState<{firstUnreadId: string | null; goal: Goal} | null>(null);
   const [look, setLook] = useState<Look>(DEFAULT_LOOK);
-  const [firstUnreadId, setFirstUnreadId] = useState<string | null>(null);
   const [bootstrap, setBootstrap] = useState<Bootstrap>(() => core.bootstrap());
+  const chatOpen = chat !== null;
 
   // Start the relay, notifications and load the saved look once.
   useEffect(() => {
@@ -48,11 +39,11 @@ export default function App() {
     };
   }, []);
 
-  // Report presence whenever the mode crosses the chat boundary.
+  // Report presence whenever the chat opens or closes.
   useEffect(() => {
     if (!bootstrap.configured) return;
-    core.setPresence(mode === 'chat' ? 'CHAT_ACTIVE' : 'TERMINAL_OPEN');
-  }, [mode, bootstrap.configured]);
+    core.setPresence(chatOpen ? 'CHAT_ACTIVE' : 'TERMINAL_OPEN');
+  }, [chatOpen, bootstrap.configured]);
 
   // Text that was not sent yet, kept while the chat is locked.
   const draftRef = useRef('');
@@ -65,7 +56,7 @@ export default function App() {
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') {
         if (leftAt !== null && Date.now() - leftAt > LOCK_AFTER_MS) {
-          setMode('terminal');
+          setChat(null);
           core.setPresence('TERMINAL_OPEN');
         }
         leftAt = null;
@@ -78,69 +69,39 @@ export default function App() {
     return () => subscription.remove();
   }, []);
 
-  const reveal = useCallback(() => {
-    setMode(current => (current === 'terminal' ? 'auth' : current));
-  }, []);
-
-  const onPan = useCallback(
-    (event: PanGestureHandlerStateChangeEvent) => {
-      if (event.nativeEvent.state !== State.END) return;
-      const {translationY, translationX} = event.nativeEvent;
-      // Two-finger swipe DOWN (dominant vertical) reveals the login.
-      if (translationY > 110 && translationY > Math.abs(translationX)) {
-        reveal();
-      }
-    },
-    [reveal],
-  );
-
   const handleLookChange = useCallback((next: Look) => {
     setLook(next);
     void saveLook(next);
   }, []);
 
   const colors = colorsFor(look);
-  const inChat = mode === 'chat' && bootstrap.configured;
-  const rootBackground = inChat ? colors.chatBg : TERMINAL.bg;
 
   return (
-    <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
-        <StatusBar
-          barStyle="light-content"
-          backgroundColor={inChat ? colors.bgPanel : TERMINAL.bg}
-        />
-        <SafeAreaView style={[styles.root, {backgroundColor: rootBackground}]} edges={['top', 'bottom']}>
-          {inChat ? (
-            <Chat
-              colors={colors}
-              look={look}
-              peerName={bootstrap.peerUsername ?? 'peer'}
-              firstUnreadId={firstUnreadId}
-              draftRef={draftRef}
-              onLookChange={handleLookChange}
-              onExit={() => setMode('terminal')}
-            />
-          ) : (
-            <PanGestureHandler minPointers={2} maxPointers={2} onHandlerStateChange={onPan}>
-              <View style={styles.root}>
-                <Terminal configError={bootstrap.configError} active={mode === 'terminal'} />
-              </View>
-            </PanGestureHandler>
-          )}
-
-          {mode === 'auth' && (
-            <AuthPrompt
-              onAuthenticated={unreadId => {
-                setFirstUnreadId(unreadId);
-                setMode('chat');
-              }}
-              onCancel={() => setMode('terminal')}
-            />
-          )}
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <SafeAreaProvider>
+      <StatusBar barStyle="light-content" backgroundColor={chat ? colors.bgPanel : TERMINAL.bg} />
+      <SafeAreaView
+        style={[styles.root, {backgroundColor: chat ? colors.chatBg : TERMINAL.bg}]}
+        edges={['top', 'bottom']}>
+        {chat ? (
+          <Chat
+            colors={colors}
+            look={look}
+            userName={bootstrap.localUsername ?? 'me'}
+            peerName={bootstrap.peerUsername ?? 'peer'}
+            firstUnreadId={chat.firstUnreadId}
+            openSettings={chat.goal === 'settings'}
+            draftRef={draftRef}
+            onLookChange={handleLookChange}
+            onLock={() => setChat(null)}
+          />
+        ) : (
+          <StartScreen
+            bootstrap={bootstrap}
+            onAuthenticated={(firstUnreadId, goal) => setChat({firstUnreadId, goal})}
+          />
+        )}
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 

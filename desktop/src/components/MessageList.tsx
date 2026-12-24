@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { parseMessageContent } from "@shared/messageText";
-import type { Message } from "../types";
+import type { LineStyle, Message } from "../types";
 import { formatDateSeparator, isDifferentDay } from "../lib/format";
 import { MessageBubble, type BubbleActions } from "./MessageBubble";
 
@@ -28,7 +28,12 @@ interface MessageListProps extends BubbleActions {
   unread: Unread | null;
   /** Ids of messages that have just arrived. */
   fresh: ReadonlySet<string>;
+  userName: string;
   peerName: string;
+  /** The terminal view, and how its lines start; null shows bubbles. */
+  lineStyle: LineStyle | null;
+  /** What comes right below the newest message. */
+  children?: React.ReactNode;
   /** Message to scroll to and highlight for a moment. */
   flashId: string | null;
   onLoadOlder: () => void;
@@ -52,7 +57,10 @@ export function MessageList({
   hasMore,
   unread,
   fresh,
+  userName,
   peerName,
+  lineStyle,
+  children,
   flashId,
   onLoadOlder,
   ...actions
@@ -173,7 +181,7 @@ export function MessageList({
             const replyToId = parseMessageContent(msg.content).replyToId;
             return (
               <Fragment key={msg.id}>
-                {(!prev || isDifferentDay(prev.timestamp, msg.timestamp)) && (
+                {lineStyle !== "full" && (!prev || isDifferentDay(prev.timestamp, msg.timestamp)) && (
                   <div className="day-separator">
                     <span>{formatDateSeparator(msg.timestamp)}</span>
                   </div>
@@ -187,7 +195,9 @@ export function MessageList({
                   message={msg}
                   original={replyToId ? originals.get(replyToId) : undefined}
                   searchQuery={searchQuery}
+                  userName={userName}
                   peerName={peerName}
+                  lineStyle={lineStyle}
                   flash={msg.id === flashId}
                   fresh={fresh.has(msg.id)}
                   {...actions}
@@ -195,6 +205,7 @@ export function MessageList({
               </Fragment>
             );
           })}
+          {children}
         </div>
       </div>
 

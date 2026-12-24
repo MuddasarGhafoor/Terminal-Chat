@@ -126,4 +126,4 @@ person who wrote the original message. A star never leaves your device.
   captured. This is a deliberate simplicity trade-off for a two-person tool.
 - The Argon2id password check and the encrypted key/database are what actually
   protect your data at rest; an unlocked, logged-in session on an unattended device
-  is readable until the auto-lock returns it to the terminal.
+  is readable until the auto-lock locks it.

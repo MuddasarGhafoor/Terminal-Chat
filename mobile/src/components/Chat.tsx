@@ -1,17 +1,26 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {AppState, StyleSheet, View} from 'react-native';
 import {encodeReply, parseMessageContent} from '@shared/messageText';
-import type {Look, Message, MessageStatus, PeerStatus, PresenceState} from '@shared/types';
+import {
+  THEMES,
+  type Look,
+  type Message,
+  type MessageStatus,
+  type PeerStatus,
+  type PresenceState,
+} from '@shared/types';
 import {core, errorText} from '../core/session';
+import type {ComposeTarget} from '../lib/useComposer';
 import type {ThemeColors} from '../theme/theme';
 import {TopBar} from './TopBar';
 import {MessageList, type Unread} from './MessageList';
-import {Composer, type ComposeTarget} from './Composer';
+import {Composer} from './Composer';
 import {DeleteChatDialog} from './DeleteChatDialog';
-import {MessageMenu} from './MessageMenu';
+import {MessageMenu, type MenuPage} from './MessageMenu';
 import {PinnedBar} from './PinnedBar';
 import {SettingsDialog} from './SettingsDialog';
 import {StarredDialog} from './StarredDialog';
+import {TerminalInput, type OuterCommand} from './TerminalInput';
 
 const ERROR_MS = 6000;
 /** "typing" disappears this long after the last sign of it. */
@@ -22,26 +31,41 @@ const FRESH_MS = 400;
 interface Props {
   colors: ThemeColors;
   look: Look;
+  userName: string;
   peerName: string;
   /** The first message that came in since the chat was last open. */
   firstUnreadId: string | null;
+  /** Start with the settings on top. */
+  openSettings: boolean;
   draftRef: React.MutableRefObject<string>;
   onLookChange: (look: Look) => void;
-  onExit: () => void;
+  onLock: () => void;
 }
 
-export function Chat({colors, look, peerName, firstUnreadId, draftRef, onLookChange, onExit}: Props) {
+export function Chat({
+  colors,
+  look,
+  userName,
+  peerName,
+  firstUnreadId,
+  openSettings,
+  draftRef,
+  onLookChange,
+  onLock,
+}: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [peer, setPeer] = useState<PeerStatus>(core.getPeerStatus());
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [dialog, setDialog] = useState<'settings' | 'starred' | 'deleteChat' | null>(null);
+  const [dialog, setDialog] = useState<'settings' | 'starred' | 'deleteChat' | null>(
+    openSettings ? 'settings' : null,
+  );
   const [pinned, setPinned] = useState<Message[]>([]);
   const [typing, setTyping] = useState(false);
   const [unread, setUnread] = useState<Unread | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(core.getNotificationsEnabled());
   const [target, setTarget] = useState<ComposeTarget | null>(null);
-  const [menuFor, setMenuFor] = useState<Message | null>(null);
+  const [menuFor, setMenuFor] = useState<{message: Message; page: MenuPage} | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -254,13 +278,75 @@ export function Chat({colors, look, peerName, firstUnreadId, draftRef, onLookCha
     });
   };
 
-  const toggleNotifications = useCallback(() => {
-    setNotificationsEnabled(prev => {
-      const next = !prev;
-      void core.setNotificationsEnabled(next);
-      return next;
-    });
-  }, []);
+  const changeNotifications = (enabled: boolean) => {
+    setNotificationsEnabled(enabled);
+    void core.setNotificationsEnabled(enabled);
+  };
+
+  const nextView = () => {
+    const theme = THEMES[(THEMES.indexOf(look.theme) + 1) % THEMES.length];
+    onLookChange({...look, theme});
+  };
+
+  /** The commands of the terminal view, for what the other views have buttons for. */
+  const runCommand = (command: OuterCommand): string | null => {
+    const mine = command.name === 'edit' || command.name === 'delete';
+    const theirs = command.name === 'react' || command.name === 'reply';
+    const last = messages.reduce<Message | null>((found, m) => {
+      const fits = !m.deleted && (mine ? m.direction === 'out' : !theirs || m.direction === 'in');
+      return fits ? m : found;
+    }, null);
+    switch (command.name) {
+      case 'copy':
+        return 'Copying does not work on the phone.';
+      case 'react':
+      case 'reply':
+      case 'edit':
+      case 'delete':
+      case 'pin':
+      case 'star':
+        if (!last) return 'There is no message for that yet.';
+        if (command.name === 'react') {
+          if (command.emoji) react(last, command.emoji);
+          else setMenuFor({message: last, page: 'emoji'});
+        } else if (command.name === 'delete') setMenuFor({message: last, page: 'delete'});
+        else if (command.name === 'pin') void apply(core.setPinned(last.id, !last.pinned));
+        else if (command.name === 'star') void apply(core.setStarred(last.id, !last.starred));
+        else setTarget({kind: command.name, message: last});
+        return null;
+      case 'search':
+        setSearchOpen(true);
+        setSearchQuery(command.query);
+        return null;
+      case 'view':
+        if (command.theme) onLookChange({...look, theme: command.theme});
+        else nextView();
+        return null;
+      case 'alerts': {
+        const enabled = command.on ?? !notificationsEnabled;
+        changeNotifications(enabled);
+        return `Notifications are ${enabled ? 'on' : 'off'}.`;
+      }
+      case 'starred':
+      case 'settings':
+        setDialog(command.name);
+        return null;
+      case 'lock':
+        onLock();
+        return null;
+    }
+  };
+
+  const composer = {
+    colors,
+    peerName,
+    target,
+    onCancelTarget: () => setTarget(null),
+    draftRef,
+    onTyping: () => core.sendTyping(),
+    error,
+    onSubmit: handleSubmit,
+  };
 
   return (
     <View style={[styles.container, {backgroundColor: colors.chatBg}]}>
@@ -274,10 +360,11 @@ export function Chat({colors, look, peerName, firstUnreadId, draftRef, onLookCha
         notificationsEnabled={notificationsEnabled}
         onSearchChange={setSearchQuery}
         onToggleSearch={toggleSearch}
-        onToggleNotifications={toggleNotifications}
+        onToggleNotifications={() => changeNotifications(!notificationsEnabled)}
         onStarred={() => setDialog('starred')}
         onSettings={() => setDialog('settings')}
-        onReturnToTerminal={onExit}
+        onView={nextView}
+        onLock={onLock}
       />
 
       <PinnedBar
@@ -291,37 +378,39 @@ export function Chat({colors, look, peerName, firstUnreadId, draftRef, onLookCha
         colors={colors}
         messages={messages}
         query={searchQuery}
+        userName={userName}
         peerName={peerName}
+        lineStyle={look.lineStyle}
         flashId={flashId}
         unread={searchQuery.trim() ? null : unread}
         fresh={fresh.current}
-        onMenu={setMenuFor}
+        onMenu={message => setMenuFor({message, page: 'menu'})}
         onReact={react}
-        onJumpToMessage={jumpToMessage}
-      />
+        onJumpToMessage={jumpToMessage}>
+        {colors.terminal && !searchOpen && (
+          <TerminalInput
+            {...composer}
+            userName={userName}
+            lineStyle={look.lineStyle}
+            onCommand={runCommand}
+          />
+        )}
+      </MessageList>
 
-      <Composer
-        colors={colors}
-        peerName={peerName}
-        target={target}
-        onCancelTarget={() => setTarget(null)}
-        draftRef={draftRef}
-        onTyping={() => core.sendTyping()}
-        error={error}
-        onSubmit={handleSubmit}
-      />
+      {!colors.terminal && <Composer {...composer} />}
 
       {menuFor && (
         <MessageMenu
           colors={colors}
-          message={menuFor}
+          message={menuFor.message}
+          startPage={menuFor.page}
           onClose={() => setMenuFor(null)}
-          onReact={emoji => react(menuFor, emoji)}
-          onPin={() => void apply(core.setPinned(menuFor.id, !menuFor.pinned))}
-          onStar={() => void apply(core.setStarred(menuFor.id, !menuFor.starred))}
-          onReply={() => setTarget({kind: 'reply', message: menuFor})}
-          onEdit={() => setTarget({kind: 'edit', message: menuFor})}
-          onDelete={forEveryone => void deleteMessage(menuFor, forEveryone)}
+          onReact={emoji => react(menuFor.message, emoji)}
+          onPin={() => void apply(core.setPinned(menuFor.message.id, !menuFor.message.pinned))}
+          onStar={() => void apply(core.setStarred(menuFor.message.id, !menuFor.message.starred))}
+          onReply={() => setTarget({kind: 'reply', message: menuFor.message})}
+          onEdit={() => setTarget({kind: 'edit', message: menuFor.message})}
+          onDelete={forEveryone => void deleteMessage(menuFor.message, forEveryone)}
         />
       )}
 
@@ -329,6 +418,7 @@ export function Chat({colors, look, peerName, firstUnreadId, draftRef, onLookCha
         <SettingsDialog
           colors={colors}
           look={look}
+          userName={userName}
           onLookChange={onLookChange}
           onDeleteChat={() => setDialog('deleteChat')}
           onClose={() => setDialog(null)}

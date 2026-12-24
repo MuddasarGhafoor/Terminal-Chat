@@ -1,34 +1,9 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useState} from 'react';
 import {Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
 import {Bold, Check, Code, Italic, SendHorizontal, Smile, SquareCode, Type, X} from 'lucide-react-native';
 import {parseMessageContent, replyPreview} from '@shared/messageText';
-import type {Message} from '@shared/types';
-import type {ThemeColors} from '../theme/theme';
+import {MAX_CHARS, useComposer, type ComposerProps} from '../lib/useComposer';
 import {EmojiPicker} from './EmojiPicker';
-
-/** What the text is for, besides a new message. */
-export interface ComposeTarget {
-  kind: 'reply' | 'edit';
-  message: Message;
-}
-
-interface Props {
-  colors: ThemeColors;
-  peerName: string;
-  target: ComposeTarget | null;
-  onCancelTarget: () => void;
-  /** Unsent text, which outlives this component while the chat is locked. */
-  draftRef: React.MutableRefObject<string>;
-  /** Called now and then while typing. */
-  onTyping: () => void;
-  error: string | null;
-  /** Send or save; false means it failed and the text must stay. */
-  onSubmit: (text: string) => Promise<boolean>;
-}
-
-const MAX_CHARS = 8000;
-/** Tell the other person about typing at most this often. */
-const TYPING_EVERY_MS = 5000;
 
 /** Marks around the selected text, see parseFormatting in shared/messageText. */
 const FORMATS = [
@@ -38,56 +13,14 @@ const FORMATS = [
   {label: 'Code block', icon: SquareCode, before: '```\n', after: '\n```'},
 ];
 
-export function Composer({
-  colors,
-  peerName,
-  target,
-  onCancelTarget,
-  draftRef,
-  onTyping,
-  error,
-  onSubmit,
-}: Props) {
-  const [text, setText] = useState(draftRef.current);
-  const [busy, setBusy] = useState(false);
+export function Composer(props: ComposerProps) {
+  const {colors, peerName, target, onCancelTarget, error} = props;
+  const {text, type, busy, editing, submit} = useComposer(props);
   const [panel, setPanel] = useState<'emoji' | 'format' | null>(null);
   const [selection, setSelection] = useState({start: 0, end: 0});
-  const typingSentAt = useRef(0);
 
-  const editing = target?.kind === 'edit' ? target.message : null;
-
-  // An edit borrows the input; the draft comes back when it ends.
-  const editedId = editing?.id;
-  useEffect(() => {
-    if (!editing) return;
-    setText(parseMessageContent(editing.content).body);
-    return () => setText(draftRef.current);
-    // Only when another message is edited, not when its ticks change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editedId]);
-
-  const type = (value: string) => {
-    const next = value.slice(0, MAX_CHARS);
-    setText(next);
-    if (!editing) draftRef.current = next;
-    if (next.trim() && Date.now() - typingSentAt.current > TYPING_EVERY_MS) {
-      typingSentAt.current = Date.now();
-      onTyping();
-    }
-  };
-
-  const submit = async () => {
-    const trimmed = text.trim();
-    if (!trimmed || busy) return;
-    setBusy(true);
-    const done = await onSubmit(trimmed);
-    setBusy(false);
-    if (!done) return;
-    setPanel(null);
-    // The next text is news again.
-    typingSentAt.current = 0;
-    // After an edit the draft returns by itself.
-    if (!editing) type('');
+  const send = async () => {
+    if (await submit()) setPanel(null);
   };
 
   const insertEmoji = (emoji: string) => {
@@ -167,7 +100,7 @@ export function Composer({
           placeholder="Type your message here…"
           placeholderTextColor={colors.fgFaint}
           value={text}
-          onChangeText={type}
+          onChangeText={value => type(value)}
           multiline
           maxLength={MAX_CHARS}
           onSelectionChange={e => setSelection(e.nativeEvent.selection)}
@@ -176,7 +109,7 @@ export function Composer({
 
         <Pressable
           style={[styles.sendBtn, {backgroundColor: colors.accent, opacity: text.trim() ? 1 : 0.5}]}
-          onPress={() => void submit()}
+          onPress={() => void send()}
           disabled={busy || !text.trim()}
           accessibilityLabel={editing ? 'Save message' : 'Send message'}>
           {editing ? (

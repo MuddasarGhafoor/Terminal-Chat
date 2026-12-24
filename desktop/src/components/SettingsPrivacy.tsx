@@ -50,7 +50,7 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
   return (
     <>
       <label className="setting">
-        <span>Return to the terminal when not used</span>
+        <span>Lock the chat when not used</span>
         <select
           className="setting__select"
           value={props.autoLock}
@@ -68,7 +68,7 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
       <label className="setting">
         <span>
           Panic key
-          <span className="setting__hint">One press hides the chat and the window.</span>
+          <span className="setting__hint">One press locks the chat, also from another program.</span>
         </span>
         <select
           className="setting__select"

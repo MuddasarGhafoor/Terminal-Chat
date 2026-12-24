@@ -2,7 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Animated, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent} from 'react-native';
 import {ChevronDown} from 'lucide-react-native';
 import {parseMessageContent} from '@shared/messageText';
-import type {Message} from '@shared/types';
+import type {LineStyle, Message} from '@shared/types';
 import type {ThemeColors} from '../theme/theme';
 import {formatDateSeparator, isDifferentDay} from '../lib/format';
 import {MessageBubble} from './MessageBubble';
@@ -18,7 +18,12 @@ interface Props {
   colors: ThemeColors;
   messages: Message[];
   query: string;
+  userName: string;
   peerName: string;
+  /** How a line of the terminal view starts. */
+  lineStyle: LineStyle;
+  /** What comes right below the newest message. */
+  children?: React.ReactNode;
   flashId: string | null;
   unread: Unread | null;
   /** Ids of messages that have just arrived. */
@@ -50,7 +55,10 @@ export function MessageList({
   colors,
   messages,
   query,
+  userName,
   peerName,
+  lineStyle,
+  children,
   flashId,
   unread,
   fresh,
@@ -156,23 +164,39 @@ export function MessageList({
       onScroll={onScroll}
       scrollEventThrottle={16}
       showsVerticalScrollIndicator={false}
-      onLayout={e => setViewportHeight(e.nativeEvent.layout.height)}
+      onLayout={e => {
+        setViewportHeight(e.nativeEvent.layout.height);
+        // The keyboard came or went.
+        if (stickToBottom.current) scrollRef.current?.scrollToEnd({animated: false});
+      }}
       onContentSizeChange={onContentSizeChange}
       keyboardShouldPersistTaps="handled">
       {filtered.length === 0 && (
-        <Text style={[styles.empty, {color: colors.fgFaint}]}>
+        <Text
+          style={[
+            styles.empty,
+            {color: colors.fgFaint, fontFamily: colors.font},
+            colors.terminal && styles.emptyPlain,
+          ]}>
           {query.trim() ? 'No messages match your search.' : 'No messages yet. Say hello, end-to-end encrypted.'}
         </Text>
       )}
 
       {filtered.map((msg, i) => {
         const prev = filtered[i - 1];
-        const showSeparator = !prev || isDifferentDay(prev.timestamp, msg.timestamp);
+        const showSeparator =
+          !(colors.terminal && lineStyle === 'full') &&
+          (!prev || isDifferentDay(prev.timestamp, msg.timestamp));
         return (
           <View key={msg.id} onLayout={e => onRowLayout(msg.id, e)}>
             {showSeparator && (
-              <View style={styles.separator}>
-                <Text style={[styles.separatorText, {backgroundColor: colors.bgPanel, color: colors.fgDim}]}>
+              <View style={[styles.separator, colors.terminal && styles.separatorPlain]}>
+                <Text
+                  style={[
+                    styles.separatorText,
+                    {color: colors.fgDim, fontFamily: colors.font},
+                    colors.terminal ? styles.separatorTextPlain : {backgroundColor: colors.bgPanel},
+                  ]}>
                   {formatDateSeparator(msg.timestamp)}
                 </Text>
               </View>
@@ -188,7 +212,9 @@ export function MessageList({
               <MessageBubble
                 colors={colors}
                 message={msg}
+                userName={userName}
                 peerName={peerName}
+                lineStyle={lineStyle}
                 query={query}
                 flash={msg.id === flashId}
                 resolveOriginal={resolveOriginal}
@@ -200,6 +226,7 @@ export function MessageList({
           </View>
         );
       })}
+      {children}
     </ScrollView>
     <ScrollBar
       scrollY={scrollY}
@@ -226,7 +253,14 @@ export function MessageList({
 
 const styles = StyleSheet.create({
   content: {
+    flexGrow: 1,
     paddingVertical: 12,
+  },
+  emptyPlain: {
+    textAlign: 'left',
+    marginTop: 0,
+    marginBottom: 6,
+    paddingHorizontal: 14,
   },
   empty: {
     textAlign: 'center',
@@ -238,6 +272,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginVertical: 12,
   },
+  separatorPlain: {
+    alignItems: 'flex-start',
+    marginTop: 8,
+    marginBottom: 2,
+    paddingHorizontal: 14,
+  },
+  separatorTextPlain: {paddingHorizontal: 0, paddingVertical: 0},
   separatorText: {
     fontSize: 12,
     paddingHorizontal: 12,

@@ -10,6 +10,7 @@ import { SettingsPrivacy } from "./SettingsPrivacy";
 
 interface SettingsDialogProps {
   look: Look;
+  userName: string;
   autoLock: number;
   onLookChange: (look: Look) => void;
   onAutoLockChange: (minutes: number) => void;
@@ -65,7 +66,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 onBusy={setBusy}
               />
             )}
-            {section === "appearance" && <SettingsAppearance look={props.look} onChange={props.onLookChange} />}
+            {section === "appearance" && (
+              <SettingsAppearance look={props.look} userName={props.userName} onChange={props.onLookChange} />
+            )}
             {section === "backup" && <SettingsBackup onRestored={props.onRestored} onBusy={setBusy} />}
           </div>
         </div>

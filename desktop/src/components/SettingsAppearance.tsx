@@ -1,13 +1,27 @@
-// Settings: theme, accent colour and text size.
+// Settings: the view, accent colour and text size.
 
-import { ACCENTS, TEXT_SIZES, THEMES, type Look, type TextSize, type Theme } from "../types";
+import { linePrefix } from "@shared/console";
+import {
+  ACCENTS,
+  LINE_STYLES,
+  TEXT_SIZES,
+  THEMES,
+  type Look,
+  type TextSize,
+  type Theme,
+} from "../types";
 
 interface SettingsAppearanceProps {
   look: Look;
+  userName: string;
   onChange: (look: Look) => void;
 }
 
-const THEME_NAMES: Record<Theme, string> = { light: "Light", dark: "Dark", terminal: "Terminal" };
+const THEME_NAMES: Record<Theme, string> = {
+  terminal: "Terminal",
+  dark: "Bubbles, dark",
+  light: "Bubbles, light",
+};
 const SIZE_NAMES: Record<TextSize, string> = {
   small: "Small",
   normal: "Normal",
@@ -15,11 +29,13 @@ const SIZE_NAMES: Record<TextSize, string> = {
   huge: "Very large",
 };
 
-export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) {
+const EXAMPLE_TIME = Date.now();
+
+export function SettingsAppearance({ look, userName, onChange }: SettingsAppearanceProps) {
   return (
     <>
-      <div className="setting setting--stacked" role="radiogroup" aria-label="Theme">
-        <span>Theme</span>
+      <div className="setting setting--stacked" role="radiogroup" aria-label="View">
+        <span>View</span>
         <div className="choices">
           {THEMES.map((theme) => (
             <button
@@ -39,6 +55,26 @@ export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) 
           ))}
         </div>
       </div>
+
+      {look.theme === "terminal" && (
+        <div className="setting setting--stacked" role="radiogroup" aria-label="Start of a line">
+          <span>Start of a line</span>
+          <div className="choices choices--lines">
+            {LINE_STYLES.map((lineStyle) => (
+              <button
+                key={lineStyle}
+                type="button"
+                role="radio"
+                aria-checked={lineStyle === look.lineStyle}
+                className={`size-choice ${lineStyle === look.lineStyle ? "is-active" : ""}`}
+                onClick={() => onChange({ ...look, lineStyle })}
+              >
+                {linePrefix(lineStyle, userName, EXAMPLE_TIME)}message
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="setting setting--stacked" role="radiogroup" aria-label="Accent colour">
         <span>Accent colour</span>

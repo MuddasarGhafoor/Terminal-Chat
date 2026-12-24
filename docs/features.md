@@ -3,57 +3,75 @@
 Everything TerminalChat does, from the point of view of the two people using it.
 This is a **concepts** document - no commands. Unless a section says "desktop
 only", it works on **both** clients (desktop and mobile), which share accounts,
-encryption, and the relay. The secret reveal gesture is **Ctrl + Shift + Space
-×3** on desktop and a **two-finger swipe down** on mobile.
+encryption, and the relay.
 
-## Disguise & terminal mode
+## Start screen & lock
 
-- **Realistic Linux boot animation.** When the app opens (or when you return to
-  the terminal), it plays a slowed, realistic boot sequence: status lines appear
-  one by one, and install/download/update steps show a progress bar counting from
-  0% to 100% before moving on.
-- **Endless idle console.** After booting, it streams believable, non-repeating
-  console activity forever, so it always looks like a working machine.
-- **You can type in it.** The first key stops the activity, and simple commands
-  such as `ls`, `cat` and `help` get an answer. They only pretend: nothing on your
-  computer is read or changed. Left alone, the activity starts again.
-- **Secret entry.** The reveal gesture opens the login. There is no on-screen hint
-  - the disguise stays clean. The same gesture from chat returns to the terminal
-  **instantly**, with no confirmation or delay; the session keeps running
+- **Opens like a console.** The app shows its name and version, a few start lines and
+  a prompt such as `C:\Users\alpha>`, and stays like that until you enter a command.
+- **Commands.** `chat` opens the chat and `settings` the settings, after asking for
+  your password. `help`, `version`, `clear` and `exit` do what they say. On desktop
+  Tab finishes a word and the arrow keys bring back earlier commands.
+- **Locking** goes back to the start screen **instantly**; the session keeps running
   underneath, so nothing is missed. Unsent text is kept.
-- **Neutral wording.** The window title, tray icon and notification texts say
-  nothing about chatting.
-- **Auto-lock.** The desktop returns to the terminal after 5 minutes without use
+- **Auto-lock.** The desktop locks the chat after 5 minutes without use
   (adjustable, or off). The phone does so after more than a minute away from the
   app.
-- **Panic key (desktop only).** One key press hides the window at once, also while
-  another program is in front. It is F9 at first; choose another key, or none, in
+- **Panic key (desktop only).** One key press locks the chat at once, also while
+  another program is in front. The window stays open. It is F9 at first; choose another key, or none, in
   Settings.
 - **Tray and startup (desktop only).** Closing the window keeps the app running in
-  the tray; the secret keys bring it back. It can also start with Windows, hidden.
+  the tray; a click on its icon brings it back. It can also start with Windows, hidden.
   Only one copy runs at a time.
 
 ## Authentication
 
 - **Two permanent users.** Exactly two accounts, with no sign-up or profiles. They
   come baked into the installer, or from the setup screen below.
-- **First-time setup (desktop only).** An app without an account asks for one. One
+- **First-time setup (desktop only).** An app without an account makes one after the
+  command `setup`. One
   person creates both accounts and gets two files: a setup file the other person
   opens in their app, and the configuration for the relay.
-- **Sign in each launch.** An install belongs to one person, so the login only asks
-  for the password. It is verified with Argon2id and unlocks your keys and your
+- **Sign in each launch.** An install belongs to one person, so the app only asks
+  for the password, which shows as stars. It is verified with Argon2id and unlocks your keys and your
   local database.
-- **Instant open.** A successful login goes straight to chat - no post-login
-  loading animation. A wrong password returns a generic "Authentication failed"
-  after a short delay.
+- **Instant open.** The right password goes straight to the chat - no loading
+  animation. A wrong one returns a generic "Authentication failed" after a short
+  delay, and the app asks again.
 - **Longer waits.** After five wrong passwords in a row the login is closed for 30
   seconds, then for 1, 5 and 15 minutes. Starting the app again does not help.
 - **Change your password** in Settings. It counts for that device only: your other
   devices keep their password until you change it there too.
 
+## Terminal view
+
+- **Messages are lines**, and you type the next one right below them; there is no
+  message box. A line starts with `Users\alpha\`, with the date and time
+  (`12/24/2026|11:27:40\alpha\`), or with `11:27 alpha> `, as you choose in Settings.
+- **Enter sends.** On desktop Shift+Enter starts a new line and Esc cancels a reply
+  or an edit.
+- **Commands** start with a slash. A text that starts with a command is sent by typing
+  `//` first.
+
+| Command | What it does |
+| --- | --- |
+| `/reply`, `/react EMOJI`, `/edit`, `/delete` | Answer or react to the last message, change or delete your own last one |
+| `/copy`, `/pin`, `/star` | Copy (desktop only), pin or star the last message |
+| `/search TEXT`, `/starred` | Find messages, or show the starred ones |
+| `/emoji` | Pick an emoji |
+| `/alerts on` or `off` | Notifications |
+| `/view terminal`, `dark` or `light` | Change the view |
+| `/settings`, `/lock` | Open the settings, or lock the chat |
+| `/help`, `/clear` | Show all commands, or hide them again |
+
+- **Any other message** has the same actions in its menu: right-click it, or press and
+  hold it on the phone.
+- **Bubbles instead.** The dark and light views show chat bubbles with a message box
+  and buttons. Everything works the same in all views.
+
 ## Messaging
 
-- **Two-person private chat**, WhatsApp-style, **end-to-end encrypted** on every
+- **Two-person private chat**, **end-to-end encrypted** on every
   message (see [security.md](security.md)).
 - **Replies.** Answer any message; the reply shows a quoted preview, and tapping
   the quote jumps to and highlights the original. Only a lightweight reference is
@@ -100,8 +118,8 @@ encryption, and the relay. The secret reveal gesture is **Ctrl + Shift + Space
 - **Big emoji.** An emoji-only message is enlarged (biggest for a single emoji);
   mixed text + emoji stays normal size.
 - **Formatting.** `*bold*`, `_italic_`, `` `code` `` and blocks between lines of
-  three backticks. The composer has buttons for them, and on desktop Ctrl+B, Ctrl+I
-  and Ctrl+E.
+  three backticks. The message box has buttons for them, and on desktop Ctrl+B,
+  Ctrl+I and Ctrl+E work in every view.
 - **"New messages" line.** Opening the chat starts at the first message you have not
   seen. When you scroll up, a button leads back down and counts what came in.
 - **Compact messages.** The time sits beside short messages, so more of them fit.
@@ -110,23 +128,23 @@ encryption, and the relay. The secret reveal gesture is **Ctrl + Shift + Space
 ## Top bar
 
 - **Peer identity on the left** - the other user's name with their live presence
-  (Online / Offline / last seen / typing) beneath it. No avatar.
-- **Icon-only actions on the right** with tooltips: Search, Starred messages,
-  Notifications, Settings, Return to terminal.
+  (Online / Offline / last seen / typing). No avatar.
+- **Actions on the right**: Search, Starred messages, Notifications, View (on the
+  phone only in the terminal view), Settings, Lock. The terminal view shows them as
+  words, the other views as icons.
 - **In-bar search.** Search opens a compact box right inside the top bar and
   filters/highlights history instantly.
 
 ## Notifications
 
-- **Content-free alerts.** An incoming message shows a terminal-style notification
-  (e.g. "Secure packet received") - never a name or the message text - whenever
-  you are not looking at the chat, preserving the disguise. Tapping it opens only
-  the terminal; you must still do the gesture and log in.
-- **Per-device toggle.** A **Bell / BellOff** icon turns notifications on or off
+- **Content-free alerts.** An incoming message shows "New message" - never a name or
+  the text - whenever you are not looking at the chat. Tapping it opens the app,
+  which still asks for the password when it is locked.
+- **Per-device toggle.** The top bar turns notifications on or off
   **for this device only**. It is not synchronized - you can have them on for your
   laptop and off for your phone. Messages still sync; only the alerts are muted.
 
-## Composer (typing area)
+## Message box (dark and light views)
 
 - **Auto-growing text box** that scrolls without a visible scrollbar.
 - **Send** with Enter (Shift+Enter for a new line), paper-plane icon.
@@ -135,13 +153,12 @@ encryption, and the relay. The secret reveal gesture is **Ctrl + Shift + Space
 
 ## Appearance
 
-- **Three themes**: light, dark, and a terminal theme that shows the chat as lines
-  of a console.
+- **Three views**: terminal (at first), and chat bubbles in dark or light.
 - **Accent colour and text size** of your choice. Everything is remembered per
   device.
 - **Small animations** for new messages and dialogs, left out when Windows is set to
   show none.
-- **Custom themed scrollbars** in the terminal and chat; on mobile the indicator
+- **Custom themed scrollbars**; on mobile the indicator
   fades in while scrolling and out when idle.
 
 ## Privacy & storage

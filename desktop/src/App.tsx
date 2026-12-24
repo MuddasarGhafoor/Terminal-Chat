@@ -1,15 +1,14 @@
 // Root component and application state machine.
 //
-// Modes: terminal (idle) -> auth (chord pressed) -> chat.
-// Authentication opens the chat immediately. From the chat, the chord, the
-// terminal button, closing the window or being idle returns to the terminal,
-// but the session and websocket stay alive so messages keep flowing.
+// There are two screens: the start screen, a console that asks for the password
+// after a command, and the chat. Locking (the panic key, the lock button, being
+// idle, or closing the window) goes back to the start screen, but the session and
+// websocket stay alive so messages keep flowing.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, on } from "./api";
 import { useIdle } from "./hooks/useIdle";
 import { usePanicKey } from "./hooks/usePanicKey";
-import { useToggleShortcut } from "./hooks/useToggleShortcut";
 import {
   DEFAULT_LOOK,
   lookFrom,
@@ -19,42 +18,34 @@ import {
   type Look,
   type PanicKey,
 } from "./types";
-import { Terminal } from "./components/Terminal";
-import { AuthPrompt } from "./components/AuthPrompt";
+import { StartScreen, type Goal } from "./components/StartScreen";
 import { Chat } from "./components/Chat";
 import { Setup } from "./components/Setup";
-
-type Mode = "terminal" | "auth" | "chat";
 
 const DEFAULT_AUTO_LOCK_MINUTES = 5;
 
 export function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
-  const [mode, setMode] = useState<Mode>("terminal");
-  const [session, setSession] = useState<LoginResult | null>(null);
+  /** Set while the chat is open. */
+  const [chat, setChat] = useState<{ session: LoginResult; goal: Goal } | null>(null);
   const [look, setLook] = useState<Look>(DEFAULT_LOOK);
   const [panicKey, setPanicKey] = useState<PanicKey>("Off");
   const [autoLock, setAutoLock] = useState(DEFAULT_AUTO_LOCK_MINUTES);
   const [showSetup, setShowSetup] = useState(false);
+  const chatOpen = chat !== null;
 
   // Text that was not sent yet, kept while the chat is locked.
   const draftRef = useRef("");
 
-  // Track mode without stale closures inside the shortcut callback.
-  const modeRef = useRef<Mode>(mode);
-  modeRef.current = mode;
-
   const loadBootstrap = useCallback(async () => {
     try {
-      const info = await api.getBootstrap();
-      setBootstrap(info);
-      if (info.needsSetup) setShowSetup(true);
+      setBootstrap(await api.getBootstrap());
     } catch {
       setBootstrap({
         configured: false,
         needsSetup: false,
         configError: "Failed to contact application backend.",
-        shortcutRegistered: false,
+        username: null,
         appVersion: "1.0.0",
       });
     }
@@ -72,17 +63,16 @@ export function App() {
     root.style.setProperty("--text-scale", String(TEXT_SIZES[look.textSize]));
   }, [look]);
 
-  // Report presence to the backend whenever the mode crosses the chat boundary.
+  // Report presence to the backend whenever the chat opens or closes.
   useEffect(() => {
     if (!bootstrap?.configured) return;
-    const presence = mode === "chat" ? "CHAT_ACTIVE" : "TERMINAL_OPEN";
-    void api.setPresence(presence).catch(() => {
+    void api.setPresence(chatOpen ? "CHAT_ACTIVE" : "TERMINAL_OPEN").catch(() => {
       /* backend not ready; presence retried on next transition */
     });
-  }, [mode, bootstrap?.configured]);
+  }, [chatOpen, bootstrap?.configured]);
 
-  // Instant return to the terminal. No confirmation, no animation.
-  const lock = useCallback(() => setMode("terminal"), []);
+  // No confirmation, no animation.
+  const lock = useCallback(() => setChat(null), []);
 
   useEffect(() => {
     const unlisten = on.lock(lock);
@@ -91,30 +81,11 @@ export function App() {
     };
   }, [lock]);
 
-  useIdle(mode === "chat", autoLock, lock);
-  usePanicKey(mode === "chat", panicKey, lock);
+  useIdle(chatOpen, autoLock, lock);
+  usePanicKey(chatOpen, panicKey, lock);
 
-  // The mode-toggle chord.
-  const handleToggle = useCallback(() => {
-    if (modeRef.current === "chat") {
-      lock();
-      return;
-    }
-    // Ask for the password, also when the session from earlier is still alive.
-    // The window may be hidden in the tray.
-    setMode("auth");
-    void api.showWindow().catch(() => undefined);
-  }, [lock]);
-
-  useToggleShortcut(
-    Boolean(bootstrap?.configured) && !showSetup,
-    Boolean(bootstrap?.shortcutRegistered),
-    handleToggle
-  );
-
-  const handleAuthenticated = useCallback((result: LoginResult) => {
-    setSession(result);
-    setLook(lookFrom(result.theme, result.accent, result.textSize));
+  const handleAuthenticated = useCallback((session: LoginResult, goal: Goal) => {
+    setLook(lookFrom(session));
     api.getDeviceOptions().then((options) => setPanicKey(options.panicKey), () => undefined);
     api
       .getSetting("auto_lock_minutes")
@@ -123,12 +94,17 @@ export function App() {
         if (Number.isFinite(minutes)) setAutoLock(minutes);
       })
       .catch(() => undefined);
-    setMode("chat");
+    setChat({ session, goal });
   }, []);
 
   const handleLookChange = useCallback((next: Look) => {
     setLook(next);
-    const saved = { theme: next.theme, accent: next.accent, text_size: next.textSize };
+    const saved = {
+      theme: next.theme,
+      accent: next.accent,
+      text_size: next.textSize,
+      line_style: next.lineStyle,
+    };
     for (const [key, value] of Object.entries(saved)) {
       void api.setSetting(key, value).catch(() => undefined);
     }
@@ -139,35 +115,32 @@ export function App() {
     void api.setSetting("auto_lock_minutes", String(minutes)).catch(() => undefined);
   }, []);
 
-  const configError =
-    bootstrap && !bootstrap.configured && !bootstrap.needsSetup ? bootstrap.configError : null;
-
   return (
     <div className="app-root">
-      {/* The terminal is always mounted so its resume is instant and its
-          feed continuity is preserved when returning from chat. It is simply
-          hidden underneath the other modes. */}
-      <Terminal
-        hidden={mode === "chat"}
-        dimmed={mode === "auth" || showSetup}
-        active={mode === "terminal" && !showSetup}
-        configError={configError}
-      />
+      {bootstrap && !chat && (
+        <StartScreen
+          // A new account starts a new screen.
+          key={bootstrap.username}
+          bootstrap={bootstrap}
+          active={!showSetup}
+          onAuthenticated={handleAuthenticated}
+          onSetup={() => setShowSetup(true)}
+        />
+      )}
 
       {showSetup && <Setup onAccountReady={loadBootstrap} onClose={() => setShowSetup(false)} />}
 
-      {mode === "auth" && <AuthPrompt onAuthenticated={handleAuthenticated} onCancel={lock} />}
-
-      {mode === "chat" && session && (
+      {chat && (
         <Chat
-          session={session}
+          session={chat.session}
           look={look}
+          openSettings={chat.goal === "settings"}
           autoLock={autoLock}
           draftRef={draftRef}
           onLookChange={handleLookChange}
           onAutoLockChange={handleAutoLockChange}
           onPanicKeyChange={setPanicKey}
-          onExit={lock}
+          onLock={lock}
         />
       )}
     </div>

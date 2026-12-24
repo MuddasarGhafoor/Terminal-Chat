@@ -3,7 +3,8 @@
 
 import { memo } from "react";
 import { ChevronDown, Pin, Reply, SmilePlus, Star } from "lucide-react";
-import type { Message } from "../types";
+import { linePrefix } from "@shared/console";
+import type { LineStyle, Message } from "../types";
 import { formatTime } from "../lib/format";
 import {
   analyzeEmoji,
@@ -30,7 +31,10 @@ interface MessageBubbleProps extends BubbleActions {
   /** The quoted message; undefined while it is looked up, null when gone. */
   original: Message | null | undefined;
   searchQuery: string;
+  userName: string;
   peerName: string;
+  /** How a line of the terminal view starts; null shows a bubble. */
+  lineStyle: LineStyle | null;
   flash: boolean;
   /** It has just arrived, so it moves into place. */
   fresh: boolean;
@@ -142,7 +146,9 @@ export const MessageBubble = memo(function MessageBubble({
   message,
   original,
   searchQuery,
+  userName,
   peerName,
+  lineStyle,
   flash,
   fresh,
   onReply,
@@ -207,7 +213,9 @@ export const MessageBubble = memo(function MessageBubble({
       {message.pinned && <Pin size={11} aria-label="Pinned" />}
       {message.starred && <Star size={11} fill="currentColor" aria-label="Starred" />}
       {message.edited && !message.deleted && <span>edited</span>}
-      <span className="bubble__time">{formatTime(message.timestamp)}</span>
+      {(!lineStyle || lineStyle === "path") && (
+        <span className="bubble__time">{formatTime(message.timestamp)}</span>
+      )}
       {out && !message.deleted && <MessageTicks status={message.status} />}
     </span>
   );
@@ -226,8 +234,11 @@ export const MessageBubble = memo(function MessageBubble({
           <Quote id={replyToId} original={original} peerName={peerName} onJump={onJumpToMessage} />
         )}
         <div className={`bubble__text ${message.deleted ? "bubble__text--deleted" : ""}`}>
-          {/* Only shown by the terminal theme. */}
-          <span className="bubble__author">{out ? "you" : peerName}&gt; </span>
+          {lineStyle && (
+            <span className="bubble__author">
+              {linePrefix(lineStyle, out ? userName : peerName, message.timestamp)}
+            </span>
+          )}
           {message.deleted
             ? "Message deleted"
             : emojiClass

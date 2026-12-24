@@ -10,7 +10,8 @@ export interface Bootstrap {
   /** Fresh install without an account. */
   needsSetup: boolean;
   configError: string | null;
-  shortcutRegistered: boolean;
+  /** Whose install this is. */
+  username: string | null;
   appVersion: string;
 }
 
@@ -20,6 +21,7 @@ export interface LoginResult {
   theme: string | null;
   accent: string | null;
   textSize: string | null;
+  lineStyle: string | null;
   /** The first message that came in since the chat was last open. */
   firstUnreadId: string | null;
   unreadCount: number;
@@ -33,7 +35,7 @@ export interface MessagePage {
   hasMore: boolean;
 }
 
-/** The key that hides everything at once, by its `KeyboardEvent.key` name. */
+/** The key that locks the chat at once, by its `KeyboardEvent.key` name. */
 export type PanicKey = "Off" | "F6" | "F7" | "F8" | "F9" | "Pause";
 
 export interface DeviceOptions {
@@ -41,7 +43,6 @@ export interface DeviceOptions {
   startWithSystem: boolean;
   panicKey: PanicKey;
 }
-
 
 export interface NewAccounts {
   username: string;

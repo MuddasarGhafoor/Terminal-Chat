@@ -2,7 +2,7 @@ rootProject.name = "TerminalChat"
 
 // React Native 0.74 autolinking. `applyNativeModulesSettingsGradle` reads the
 // autolinking config (via the RN CLI) and registers every native module the JS
-// depends on (op-sqlite, notifee, gesture-handler, argon2, svg, safe-area-context,
+// depends on (op-sqlite, notifee, argon2, svg, safe-area-context,
 // async-storage, get-random-values). This is the mechanism that ships with RN
 // 0.74; the newer `com.facebook.react.settings` plugin / autolinkLibrariesFromCommand()
 // API does not exist until RN 0.75.

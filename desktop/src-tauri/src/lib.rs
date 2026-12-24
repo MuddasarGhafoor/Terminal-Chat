@@ -1,5 +1,5 @@
-//! TerminalChat application library: wires plugins, state, the global
-//! shortcut, the relay WebSocket task and the IPC command surface together.
+//! TerminalChat application library: wires plugins, state, the relay WebSocket
+//! task and the IPC command surface together.
 
 mod account;
 mod attempts;
@@ -100,15 +100,13 @@ pub fn run() {
             commands::set_close_to_tray,
             commands::set_start_with_system,
             commands::set_panic_key,
-            commands::panic_hide,
             commands::open_link,
             commands::show_saved_file,
             commands::export_backup,
             commands::import_backup,
             commands::create_accounts,
             commands::import_setup,
-            commands::show_window,
-            commands::report_shortcut_press,
+            commands::close_window,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -137,9 +135,6 @@ pub fn run() {
             // Resolve this install's stable device id (created on first run).
             let device_id = device::load_or_create(&handle);
             app.state::<AppState>().set_device_id(device_id);
-
-            // Global shortcut (with in-window fallback handled by frontend).
-            shortcut::register(&handle);
 
             // Start the relay client; it idles gracefully if unconfigured.
             let ws = ws_client::spawn(handle.clone());

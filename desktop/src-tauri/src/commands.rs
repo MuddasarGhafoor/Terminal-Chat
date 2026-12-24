@@ -28,14 +28,13 @@ use crate::settings::{self, PanicKey};
 use crate::setup::{self, NewAccounts};
 use crate::shortcut;
 use crate::state::{AppState, Session};
-use crate::window;
 use crate::ws_client;
 
 /// Delay applied after every failed authentication attempt (anti-bruteforce).
 const AUTH_FAILURE_DELAY: Duration = Duration::from_millis(750);
 
 /// Settings keys the frontend is allowed to touch.
-const ALLOWED_SETTINGS: &[&str] = &["theme", "accent", "text_size", "auto_lock_minutes"];
+const ALLOWED_SETTINGS: &[&str] = &["theme", "accent", "text_size", "line_style", "auto_lock_minutes"];
 
 /// Largest page of history the UI can ask for.
 const MAX_PAGE: usize = 500;
@@ -56,9 +55,8 @@ pub struct Bootstrap {
     /// A fresh install without an account: show the setup screen.
     pub needs_setup: bool,
     pub config_error: Option<String>,
-    /// Whether the OS-level global shortcut could be registered; when false
-    /// the frontend enables its own in-window key detection fallback.
-    pub shortcut_registered: bool,
+    /// Whose install this is, for the prompt of the start screen.
+    pub username: Option<String>,
     pub app_version: String,
 }
 
@@ -70,6 +68,7 @@ pub struct LoginResult {
     pub theme: Option<String>,
     pub accent: Option<String>,
     pub text_size: Option<String>,
+    pub line_style: Option<String>,
     /// The first message that came in since the chat was last open.
     pub first_unread_id: Option<String>,
     pub unread_count: i64,
@@ -96,16 +95,17 @@ pub struct DeviceOptions {
 
 #[tauri::command]
 pub fn get_bootstrap(app: AppHandle, state: State<'_, AppState>) -> Bootstrap {
-    let (configured, config_error) = match &*state.loaded.lock().expect("state lock") {
-        Some(Ok(_)) => (true, None),
-        Some(Err(e)) => (false, Some(e.clone())),
-        None => (false, Some("configuration not loaded".to_string())),
+    let (username, config_error) = match &*state.loaded.lock().expect("state lock") {
+        Some(Ok(loaded)) => (Some(loaded.config.local_user().username.clone()), None),
+        Some(Err(e)) => (None, Some(e.clone())),
+        None => (None, Some("configuration not loaded".to_string())),
     };
+    let configured = username.is_some();
     Bootstrap {
         needs_setup: !configured && config::needs_setup(&app),
         configured,
         config_error,
-        shortcut_registered: shortcut::is_registered(),
+        username,
         app_version: app.package_info().version.to_string(),
     }
 }
@@ -142,7 +142,7 @@ pub async fn login(
 ) -> AppResult<LoginResult> {
     check_password(&app, &state, &password).await?;
 
-    // Already authenticated (returning from terminal to chat): the password
+    // Already authenticated (the chat was only locked): the password
     // check above is the gate; reuse the live session.
     if let Ok(session) = state.current_session() {
         return login_result(&state, &session);
@@ -204,6 +204,7 @@ fn login_result(state: &AppState, session: &Session) -> AppResult<LoginResult> {
         theme: setting("theme")?,
         accent: setting("accent")?,
         text_size: setting("text_size")?,
+        line_style: setting("line_style")?,
         first_unread_id,
         unread_count,
         peer_presence: state.peer_presence().as_str().to_string(),
@@ -502,7 +503,7 @@ pub fn get_setting(state: State<'_, AppState>, key: String) -> AppResult<Option<
 }
 
 /// Whether desktop notifications are enabled on THIS device. Device-local,
-/// never synchronized; readable without a session (works in terminal mode).
+/// never synchronized; readable without a session (works while locked).
 #[tauri::command]
 pub fn get_notifications_enabled(state: State<'_, AppState>) -> bool {
     state.device_settings().notifications_enabled
@@ -538,12 +539,6 @@ pub fn set_panic_key(app: AppHandle, state: State<'_, AppState>, key: PanicKey) 
     update_settings(&app, |s| s.panic_key = key);
     let chat_open = state.local_presence() == PresenceState::ChatActive;
     shortcut::watch_panic_key(&app, key, chat_open);
-}
-
-/// The panic key was pressed in the window, because another program owns it.
-#[tauri::command]
-pub fn panic_hide(app: AppHandle) {
-    window::panic_hide(&app);
 }
 
 #[tauri::command]
@@ -675,19 +670,12 @@ pub fn import_setup(app: AppHandle, state: State<'_, AppState>, content: String)
     Ok(())
 }
 
-/// Bring the window back, e.g. when the secret keys are pressed while the app
-/// sits in the tray.
+/// Close the window, which only hides it when the tray icon is in use.
 #[tauri::command]
-pub fn show_window(app: AppHandle) {
-    window::show(&app);
-}
-
-/// In-window fallback path for the triple-press shortcut, used only when
-/// OS-level registration failed (see `Bootstrap::shortcut_registered`).
-#[tauri::command]
-pub fn report_shortcut_press(app: AppHandle) {
-    if shortcut::register_press() {
-        use tauri::Emitter;
-        let _ = app.emit(shortcut::TOGGLE_EVENT, ());
+pub fn close_window(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(e) = window.close() {
+            warn!("cannot close the window: {e}");
+        }
     }
 }

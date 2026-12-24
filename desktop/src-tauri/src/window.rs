@@ -10,8 +10,8 @@ use tracing::warn;
 use crate::state::AppState;
 use crate::ws_client;
 
-/// Tells the UI to return to the terminal (the window was closed to the tray, or
-/// the panic key was pressed).
+/// Tells the UI to lock the chat (the window was closed to the tray, or the panic
+/// key was pressed).
 pub const LOCK_EVENT: &str = "tc:lock";
 
 /// Given by the startup entry: begin in the tray, without a window.
@@ -25,23 +25,11 @@ pub fn show(app: &AppHandle) {
     }
 }
 
-/// The panic key: lock the chat and take the window off the screen. Without a
-/// tray icon it is only minimized, or there would be no way back.
-pub fn panic_hide(app: &AppHandle) {
-    let _ = app.emit(LOCK_EVENT, ());
-    if let Some(window) = app.get_webview_window("main") {
-        let result = if app.tray_by_id("main").is_some() { window.hide() } else { window.minimize() };
-        if let Err(e) = result {
-            warn!("cannot hide the window: {e}");
-        }
-    }
-}
-
 pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Terminal")
+        .tooltip("TerminalChat")
         .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {

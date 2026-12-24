@@ -1,5 +1,6 @@
-// The chat interface: three fixed sections (top bar, message area, composer)
-// plus the message menu and dialogs.
+// The chat interface: top bar, message area and composer, plus the message menu
+// and dialogs. In the terminal view the composer is the last line of the message
+// area, and its commands take the place of the buttons.
 //
 // It owns the loaded part of the history (older pages come in on scrolling up)
 // and wires the backend event stream:
@@ -15,26 +16,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, on } from "../api";
 import { encodeReply, parseMessageContent } from "@shared/messageText";
-import type {
-  ComposeTarget,
-  LoginResult,
-  Look,
-  Message,
-  MessageStatus,
-  PanicKey,
-  PeerStatus,
+import {
+  THEMES,
+  type ComposeTarget,
+  type LoginResult,
+  type Look,
+  type Message,
+  type MessageStatus,
+  type PanicKey,
+  type PeerStatus,
 } from "../types";
-import { useEscape } from "../hooks/useEscape";
 import { TopBar } from "./TopBar";
 import { MessageList, type Unread } from "./MessageList";
 import { MessageMenu, type MenuPosition } from "./MessageMenu";
 import { Composer } from "./Composer";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { DeleteMessageDialog } from "./DeleteMessageDialog";
-import { EmojiPicker } from "./EmojiPicker";
+import { EmojiDialog } from "./EmojiDialog";
 import { PinnedBar } from "./PinnedBar";
 import { SettingsDialog } from "./SettingsDialog";
 import { StarredDialog } from "./StarredDialog";
+import { TerminalInput, type OuterCommand } from "./TerminalInput";
 
 const PAGE_SIZE = 60;
 /** Bigger steps while looking for one old message. */
@@ -49,12 +51,14 @@ const FRESH_MS = 400;
 interface ChatProps {
   session: LoginResult;
   look: Look;
+  /** Start with the settings on top. */
+  openSettings: boolean;
   autoLock: number;
   draftRef: React.MutableRefObject<string>;
   onLookChange: (look: Look) => void;
   onAutoLockChange: (minutes: number) => void;
   onPanicKeyChange: (key: PanicKey) => void;
-  onExit: () => void;
+  onLock: () => void;
 }
 
 type Dialog =
@@ -64,12 +68,13 @@ type Dialog =
 export function Chat({
   session,
   look,
+  openSettings,
   autoLock,
   draftRef,
   onLookChange,
   onAutoLockChange,
   onPanicKeyChange,
-  onExit,
+  onLock,
 }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -86,7 +91,7 @@ export function Chat({
   const [results, setResults] = useState<Message[] | null>(null);
   // Goes up whenever stored messages change, so an open search runs again.
   const [revision, setRevision] = useState(0);
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(openSettings ? { kind: "settings" } : null);
   const [menu, setMenu] = useState<{ message: Message; at: MenuPosition; reactions: boolean } | null>(null);
   const [pinned, setPinned] = useState<Message[]>([]);
   // Goes up whenever the pinned messages may have changed.
@@ -394,9 +399,7 @@ export function Chat({
   const closeDialog = useCallback(() => setDialog(null), []);
   const openLink = useCallback((url: string) => void api.openLink(url).catch(fail), [fail]);
 
-  const copy = (message: Message) => {
-    const selected = window.getSelection()?.toString();
-    const text = selected || parseMessageContent(message.content).body;
+  const copy = (text: string) => {
     navigator.clipboard.writeText(text).catch(() => setError("The text could not be copied."));
   };
 
@@ -418,11 +421,72 @@ export function Chat({
     }
   };
 
-  // Flip this device's notification preference (device-local; not synchronized).
-  const toggleNotifications = () => {
-    const next = !notificationsEnabled;
-    setNotificationsEnabled(next);
-    void api.setNotificationsEnabled(next).catch(fail);
+  // This device only; not synchronized.
+  const changeNotifications = (enabled: boolean) => {
+    setNotificationsEnabled(enabled);
+    void api.setNotificationsEnabled(enabled).catch(fail);
+  };
+
+  const terminal = look.theme === "terminal";
+
+  /** The commands of the terminal view, for what the other views have buttons for. */
+  const runCommand = (command: OuterCommand): string | null => {
+    const mine = command.name === "edit" || command.name === "delete";
+    const theirs = command.name === "react" || command.name === "reply";
+    const last = messages.reduce<Message | null>((found, m) => {
+      const fits = !m.deleted && (mine ? m.direction === "out" : !theirs || m.direction === "in");
+      return fits ? m : found;
+    }, null);
+    switch (command.name) {
+      case "react":
+      case "reply":
+      case "edit":
+      case "delete":
+      case "pin":
+      case "star":
+      case "copy":
+        if (!last) return "There is no message for that yet.";
+        if (command.name === "react") {
+          if (command.emoji) react(last, command.emoji);
+          else setDialog({ kind: "react", message: last });
+        } else if (command.name === "delete") setDialog({ kind: "deleteMessage", message: last });
+        else if (command.name === "pin") void apply(api.setPinned(last.id, !last.pinned));
+        else if (command.name === "star") void apply(api.setStarred(last.id, !last.starred));
+        else if (command.name === "copy") copy(parseMessageContent(last.content).body);
+        else setTarget({ kind: command.name, message: last });
+        return null;
+      case "search":
+        setSearchOpen(true);
+        setSearchQuery(command.query);
+        return null;
+      case "view": {
+        const next = THEMES[(THEMES.indexOf(look.theme) + 1) % THEMES.length];
+        onLookChange({ ...look, theme: command.theme ?? next });
+        return null;
+      }
+      case "alerts": {
+        const enabled = command.on ?? !notificationsEnabled;
+        changeNotifications(enabled);
+        return `Notifications are ${enabled ? "on" : "off"}.`;
+      }
+      case "starred":
+      case "settings":
+        setDialog({ kind: command.name });
+        return null;
+      case "lock":
+        onLock();
+        return null;
+    }
+  };
+
+  const composer = {
+    onSubmit: handleSubmit,
+    peerName: session.peerUsername,
+    target,
+    onCancelTarget: cancelTarget,
+    draftRef,
+    onTyping: sendTyping,
+    error,
   };
 
   return (
@@ -437,11 +501,11 @@ export function Chat({
         notificationsEnabled={notificationsEnabled}
         onSearchChange={setSearchQuery}
         onToggleSearch={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-        onToggleNotifications={toggleNotifications}
+        onToggleNotifications={() => changeNotifications(!notificationsEnabled)}
         onThemeChange={(theme) => onLookChange({ ...look, theme })}
         onStarred={() => setDialog({ kind: "starred" })}
         onSettings={() => setDialog({ kind: "settings" })}
-        onReturnToTerminal={onExit}
+        onLock={onLock}
       />
 
       <PinnedBar
@@ -461,7 +525,9 @@ export function Chat({
         hasMore={hasMore && !results}
         unread={results ? null : unread}
         fresh={fresh.current}
+        userName={session.username}
         peerName={session.peerUsername}
+        lineStyle={terminal ? look.lineStyle : null}
         flashId={flashId}
         onLoadOlder={loadOlder}
         onReply={handleReply}
@@ -469,18 +535,19 @@ export function Chat({
         onReact={react}
         onJumpToMessage={jumpToMessage}
         onOpenLink={openLink}
-      />
+      >
+        {terminal && !results && (
+          <TerminalInput
+            {...composer}
+            userName={session.username}
+            lineStyle={look.lineStyle}
+            theme={look.theme}
+            onCommand={runCommand}
+          />
+        )}
+      </MessageList>
 
-      <Composer
-        onSubmit={handleSubmit}
-        theme={look.theme}
-        peerName={session.peerUsername}
-        target={target}
-        onCancelTarget={cancelTarget}
-        draftRef={draftRef}
-        onTyping={sendTyping}
-        error={error}
-      />
+      {!terminal && <Composer {...composer} theme={look.theme} />}
 
       {menu && (
         <MessageMenu
@@ -492,7 +559,9 @@ export function Chat({
           onMoreReactions={() => setDialog({ kind: "react", message: menu.message })}
           onShowInChat={results ? () => void jumpToMessage(menu.message.id) : null}
           onReply={() => handleReply(menu.message)}
-          onCopy={() => copy(menu.message)}
+          onCopy={() =>
+            copy(window.getSelection()?.toString() || parseMessageContent(menu.message.content).body)
+          }
           onEdit={() => setTarget({ kind: "edit", message: menu.message })}
           onPin={() => void apply(api.setPinned(menu.message.id, !menu.message.pinned))}
           onStar={() => void apply(api.setStarred(menu.message.id, !menu.message.starred))}
@@ -511,6 +580,7 @@ export function Chat({
       {dialog?.kind === "react" && (
         <EmojiDialog
           theme={look.theme}
+          label="React"
           onPick={(emoji) => {
             closeDialog();
             react(dialog.message, emoji);
@@ -534,6 +604,7 @@ export function Chat({
       {dialog?.kind === "settings" && (
         <SettingsDialog
           look={look}
+          userName={session.username}
           autoLock={autoLock}
           onLookChange={onLookChange}
           onAutoLockChange={onAutoLockChange}
@@ -554,30 +625,6 @@ export function Chat({
           }}
         />
       )}
-    </div>
-  );
-}
-
-/** All emoji, to react with one of them. */
-function EmojiDialog({
-  theme,
-  onPick,
-  onClose,
-}: {
-  theme: Look["theme"];
-  onPick: (emoji: string) => void;
-  onClose: () => void;
-}) {
-  useEscape(onClose);
-  return (
-    <div
-      className="modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="React"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <EmojiPicker onPick={onPick} theme={theme} />
     </div>
   );
 }

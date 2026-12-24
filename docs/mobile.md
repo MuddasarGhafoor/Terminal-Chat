@@ -5,7 +5,7 @@ no commands. To run, provision, or build it, see [setup.md](setup.md) and
 [commands.md](commands.md).
 
 ```
-Open app → fake Linux terminal → two-finger swipe down → login → chat
+Open app → start screen → "chat" → password → chat
 ```
 
 ## What it is
@@ -23,7 +23,6 @@ desktop exactly.
 
 | Concern | Desktop | Mobile |
 | --- | --- | --- |
-| Secret reveal | Ctrl + Shift + Space ×3 | **Two-finger swipe top → bottom** |
 | Backend | Rust (Tauri) | TypeScript (`src/core/*`) |
 | Crypto | `crypto.rs` | `core/crypto.ts` (`@noble/*` + native Argon2id) |
 | Local DB | rusqlite | `core/db.ts` (op-sqlite), same schema + sealing |
@@ -38,14 +37,14 @@ analogue of the desktop backend + `api.ts`).
 
 ```
 mobile/
-├── index.js                    # entry: crypto + gesture polyfills, then App
+├── index.js                    # entry: crypto polyfill, then App
 ├── android/                    # Gradle project (Kotlin, manifest, adaptive icon)
 └── src/
-    ├── App.tsx                 # mode state machine (terminal → auth → chat) + gesture
+    ├── App.tsx                 # start screen or chat
     ├── config/                 # app.config.json + identity.json (provisioned in)
     ├── core/                   # config, crypto, db, relay, notifications, prefs, session
-    ├── components/             # Terminal, AuthPrompt, Chat, TopBar, MessageList, …
-    ├── lib/                    # encoding, rand, format, terminalFeed, emojiData
+    ├── components/             # StartScreen, Chat, TerminalInput, TopBar, MessageList, …
+    ├── lib/                    # encoding, rand, format, emojiData, useComposer
     └── theme/                  # colors ported 1:1 from the desktop stylesheet
 ```
 
@@ -56,7 +55,6 @@ mobile/
 | Framework | React Native **0.74.5**, React 18.2, Hermes |
 | Local DB | `@op-engineering/op-sqlite` (compiles SQLite from C++ → needs the NDK) |
 | Crypto | `@noble/*` (X25519, HKDF, AES-256-GCM) + `react-native-argon2` (Argon2id) |
-| Gestures | `react-native-gesture-handler` (the two-finger reveal) |
 | Build | Gradle 8.8 · AGP 8.2.1 · Kotlin 1.9.24 · JDK 17 · SDK 34 · NDK 26.1 · CMake 3.22 |
 
 ## How an install knows which user it is
@@ -95,13 +93,13 @@ its handshake, receives fan-out and self-echo, contributes to union presence, an
 acknowledges stored messages so the relay's store-and-forward can retire a message
 once every device has it. See [architecture.md](architecture.md).
 
-## Notifications & themes
+## Notifications & views
 
-Incoming activity shows a **content-free** local notification (a random
-terminal-style line, never a name or text) when you are not in the chat; tapping it
-opens only the terminal. A per-device **Bell / BellOff** toggle mutes them for that
-phone only (stored locally, never synchronized). The themes, accent colours and text
-sizes match the desktop and persist locally.
+An incoming message shows a **content-free** local notification ("New message", never
+a name or the text) when you are not in the chat. A toggle in the top bar mutes them
+for that phone only (stored locally, never synchronized). The views (terminal,
+bubbles in dark or light), the start of a line, accent colours and text sizes match
+the desktop and persist locally.
 
 ## Requirements (summary)
 

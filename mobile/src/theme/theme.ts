@@ -80,7 +80,7 @@ const LIGHT: BasePalette = {
   linkOut: '#0a6bc2',
 };
 
-/** Constant terminal palette (the disguise is always a dark console). */
+/** Constant terminal palette (the start screen is a dark console in every view). */
 export const TERMINAL = {
   bg: '#0b0f14',
   fg: '#c9d1d9',
@@ -92,7 +92,7 @@ export const TERMINAL = {
   prompt: '#7ee787',
 } as const;
 
-/** Platform monospace font for the terminal disguise. */
+/** Platform monospace font. */
 export const FONT_MONO = Platform.select({android: 'monospace', ios: 'Menlo', default: 'monospace'});
 
 const CONSOLE: BasePalette = {

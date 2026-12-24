@@ -11,6 +11,7 @@ import {uuidv4} from '../lib/rand';
 const THEME_KEY = 'tc:theme';
 const ACCENT_KEY = 'tc:accent';
 const TEXT_SIZE_KEY = 'tc:text-size';
+const LINE_STYLE_KEY = 'tc:line-style';
 const ATTEMPTS_KEY = 'tc:login-attempts';
 const NOTIFICATIONS_KEY = 'tc:notifications-enabled';
 const DEVICE_ID_KEY = 'tc:device-id';
@@ -31,8 +32,18 @@ export async function loadOrCreateDeviceId(): Promise<string> {
 }
 
 export async function loadLook(): Promise<Look> {
-  const [theme, accent, textSize] = await AsyncStorage.multiGet([THEME_KEY, ACCENT_KEY, TEXT_SIZE_KEY]);
-  return lookFrom(theme[1], accent[1], textSize[1]);
+  const [theme, accent, textSize, lineStyle] = await AsyncStorage.multiGet([
+    THEME_KEY,
+    ACCENT_KEY,
+    TEXT_SIZE_KEY,
+    LINE_STYLE_KEY,
+  ]);
+  return lookFrom({
+    theme: theme[1],
+    accent: accent[1],
+    textSize: textSize[1],
+    lineStyle: lineStyle[1],
+  });
 }
 
 export async function saveLook(look: Look): Promise<void> {
@@ -40,6 +51,7 @@ export async function saveLook(look: Look): Promise<void> {
     [THEME_KEY, look.theme],
     [ACCENT_KEY, look.accent],
     [TEXT_SIZE_KEY, look.textSize],
+    [LINE_STYLE_KEY, look.lineStyle],
   ]);
 }
 

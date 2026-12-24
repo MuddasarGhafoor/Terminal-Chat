@@ -50,8 +50,8 @@ phone opens on a desktop and vice versa.
 ## What is in the repo
 
 - **`desktop/`** - the Tauri app. A Rust backend (`src-tauri/`) does config,
-  crypto, the encrypted database, the relay socket, notifications, and the global
-  shortcut; a React frontend (`src/`) is the terminal, login, and chat UI. See
+  crypto, the encrypted database, the relay socket, notifications, and the panic
+  key; a React frontend (`src/`) is the start screen and chat UI. See
   [desktop.md](desktop.md).
 - **`mobile/`** - the React Native (Android) app. `src/core/*` plays the role the
   desktop splits between the Rust backend and the frontend bridge. See
@@ -77,16 +77,16 @@ Each client is a **UI** on top of a **core** that does the real work.
   (`desktop/src-tauri/`) does encryption, storage, and networking. They talk over
   Tauri's IPC: the frontend *invokes* backend commands and *listens* for backend
   events (a new message, a tick change, connection up/down, peer presence, the
-  secret chord).
+  lock).
 - **Mobile.** The same split, but the "backend" is TypeScript in
   `mobile/src/core/*` (config, crypto, db, relay, notifications, and a `session`
   that ties them together and emits UI events).
 
-The UI is a small **state machine** with three modes: `terminal` (the idle
-disguise) → `auth` (login) → `chat`. The secret gesture moves terminal → auth;
-a successful login moves auth → chat; the gesture again drops chat → terminal
-instantly. The terminal is always mounted underneath, so returning to it is
-immediate and the live session is never torn down.
+The UI has two screens: the **start screen**, a console that asks for the password
+after the command `chat` or `settings`, and the **chat**. Locking (the lock button,
+the panic key, being idle) goes back to the start screen, but never tears down the
+live session. The words and commands of both screens are in `shared/console.ts`, so
+they are the same on every device.
 
 ---
 
@@ -199,7 +199,7 @@ This behavior is covered by the `multi_device_fanout_and_presence` and
 | Presence state | Meaning | Tick the sender sees |
 | --- | --- | --- |
 | `offline` | Not connected to the relay on any device | `✓` (sent) |
-| `terminal-open` | App running, terminal showing (not in chat) | `✓✓` (delivered) |
+| `terminal-open` | App running, chat locked | `✓✓` (delivered) |
 | `chat-active` | Inside the chat, in a window that is in use | `✓✓✓` (read) |
 
 Presence works **before** login - the relay connection authenticates with the
@@ -233,9 +233,9 @@ relay token, which is separate from the login password. That is why you can see
 - **Store-first messaging.** Outgoing messages hit the local encrypted DB before
   they are sent, so they survive crashes and network loss and are re-sent on
   reconnect.
-- **The terminal never yields to the network.** A dropped relay connection only
+- **The UI never yields to the network.** A dropped relay connection only
   flips the peer to offline and triggers automatic reconnect; it never forces the
-  UI out of chat or breaks the disguise.
+  UI out of the chat.
 
 For the encryption specifics see [security.md](security.md); for what the relay
 can and cannot see see [relay-server.md](relay-server.md).

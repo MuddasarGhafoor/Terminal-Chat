@@ -203,7 +203,7 @@ pnpm dev:user-b
   Each sets `TERMINALCHAT_CONFIG_DIR` to the right `config/<user>/` folder and
   opens a Tauri dev window with hot reload. Start `dev:user-a` first and leave it
   running: `dev:user-b` uses its dev server.
-- In each window: press **Ctrl + Shift + Space ×3**, then enter the password you
+- In each window: enter `chat`, then the password you
   chose in section 3 for that window's user. Send messages between the
   two windows.
 
@@ -235,8 +235,7 @@ pnpm -C mobile android
   adb reverse tcp:9443 tcp:9443
   ```
 
-- Reveal the login with a **two-finger swipe from the top of the screen downward**,
-  then log in.
+- Enter `chat`, then the password.
 
 > **Mobile pnpm note.** `mobile/pnpm-workspace.yaml` sets `nodeLinker: hoisted`.
 > React Native's Gradle build needs a flat `node_modules`; do not switch back to
@@ -408,9 +407,7 @@ pnpm build:all -- --user alpha # just Alpha's desktop + mobile
 2. **Desktop:** run the installer and open the app. No config to place.
 3. **Mobile:** copy the APK to the phone and install it (allow "install from this
    source" if prompted). Open the app.
-4. In each app: do the reveal gesture (**Ctrl + Shift + Space ×3** on desktop, a
-   **two-finger swipe down** on mobile) and log in with that user's
-   password.
+4. In each app: enter `chat`, then that user's password.
 5. **Verify:** the top bar shows the other person **Online** once they are
    connected, and a sent message's ticks climb `✓ → ✓✓ → ✓✓✓`. Try having one
    person online on both their desktop and phone at once - both receive messages,
@@ -433,7 +430,7 @@ That's it - the two people can now message privately across all four devices.
 | The other person always shows **Offline** | Both apps must use the **same** `relayUrl`, and the relay must be running (`fly status` for cloud). |
 | "Authentication failed" from the relay | The deployed `relay.config.json` doesn't match the tokens the apps were built with. Redeploy the relay with the matching config. |
 | App won't connect over `wss://` | The URL must start with `wss://` and have **no** port; `force_https` blocks plain `ws://`. |
-| A red `config:` line in the terminal | The app has no valid config. For a built app, rebuild it (section 7); for dev, check `TERMINALCHAT_CONFIG_DIR` / run `pnpm setup:demo`. |
+| A red configuration error on the start screen | The app has no valid config. For a built app, rebuild it (section 7); for dev, check `TERMINALCHAT_CONFIG_DIR` / run `pnpm setup:demo`. |
 | Forgot a password | There is no recovery by design - re-provision with the keytool and rebuild. |
 
 For concepts behind any of this, see [architecture.md](architecture.md),

@@ -1,18 +1,17 @@
 # TerminalChat
 
-A private, **end-to-end encrypted messenger for exactly two people** - disguised
-as a live Linux terminal. It runs on **desktop** (Windows/macOS/Linux) and
+A private, **end-to-end encrypted messenger for exactly two people** that
+looks and works like a terminal. It runs on **desktop** (Windows/macOS/Linux) and
 **Android**, and each person can be signed in on their laptop and their phone at
 the same time.
 
 ```
-Open the app → looks like a plain Linux terminal → secret gesture → login → chat
+Open the app → enter "chat" → password → type your messages on the last line
 ```
 
 There is **no** registration, signup, profiles, groups, or contacts - just two
-predefined users, forever. When idle it looks like an ordinary terminal; the chat
-only appears after a secret gesture **and** a password login, and the same gesture
-drops instantly back to the terminal disguise.
+predefined users, forever. Until the password is entered it is just a command prompt,
+and one key press locks it again.
 
 ---
 
@@ -52,18 +51,18 @@ See [docs/setup.md](docs/setup.md) for the one-time prerequisites.
 - **Two users, end to end.** Only the two endpoints can read messages. A relay
   server in the middle forwards **ciphertext only** and never sees plaintext,
   usernames, or keys.
-- **The terminal disguise.** On launch the window is a live, procedurally
-  generated Linux console. Desktop reveals the login with **Ctrl + Shift +
-  Space ×3**; mobile with a **two-finger swipe down**. The same gesture from chat
-  hides it again instantly.
+- **A chat in a terminal.** The app opens with a few start lines and a prompt. Enter
+  `chat` and your password, and messages appear as lines such as
+  `Users\Alpha\hello`. Everything has a command (`/reply`, `/edit`, `/react`,
+  `/search`, `/help`). A view with chat bubbles is one click away.
 - **Multi-device.** A user can run desktop and phone simultaneously. Every device
   a user owns receives each message, sent messages echo to their own other
   devices, and the peer shows online if they are reachable on **any** device.
 - **Reliable delivery.** The relay holds a message until **every** one of the
   recipient's known devices has received and stored it, then drops it. Nothing is
   lost if a phone is switched off when a message is sent.
-- **Content-free notifications.** Notifications never show a name or message text
-  - only random terminal-style lines like "Secure packet received."
+- **Content-free notifications.** They only say "New message", never a name or the
+  text.
 
 ## Tech stack
 

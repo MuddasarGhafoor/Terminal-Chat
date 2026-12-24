@@ -15,8 +15,9 @@ export type MessageStatus = (typeof STATUS)[keyof typeof STATUS];
 /** Presence states shared with the relay protocol (SCREAMING_SNAKE_CASE wire). */
 export type PresenceState = "OFFLINE" | "TERMINAL_OPEN" | "CHAT_ACTIVE";
 
-export type Theme = "light" | "dark" | "terminal";
-export const THEMES: readonly Theme[] = ["light", "dark", "terminal"];
+/** "terminal" shows the chat as lines of a console, the others as bubbles. */
+export type Theme = "terminal" | "dark" | "light";
+export const THEMES: readonly Theme[] = ["terminal", "dark", "light"];
 
 export type Accent = "green" | "blue" | "teal" | "purple" | "pink" | "orange";
 export const ACCENTS: readonly Accent[] = ["green", "blue", "teal", "purple", "pink", "orange"];
@@ -25,13 +26,23 @@ export const ACCENTS: readonly Accent[] = ["green", "blue", "teal", "purple", "p
 export const TEXT_SIZES = { small: 0.9, normal: 1, large: 1.15, huge: 1.35 } as const;
 export type TextSize = keyof typeof TEXT_SIZES;
 
+/** What a line of the terminal view starts with, see linePrefix. */
+export type LineStyle = "full" | "path" | "short";
+export const LINE_STYLES: readonly LineStyle[] = ["path", "full", "short"];
+
 /** How the chat looks on one device. */
 export interface Look {
   theme: Theme;
   accent: Accent;
   textSize: TextSize;
+  lineStyle: LineStyle;
 }
-export const DEFAULT_LOOK: Look = { theme: "dark", accent: "green", textSize: "normal" };
+export const DEFAULT_LOOK: Look = {
+  theme: "terminal",
+  accent: "green",
+  textSize: "normal",
+  lineStyle: "path",
+};
 
 /** The value when it is one of the choices, or else the fallback. */
 export function oneOf<T extends string>(choices: readonly T[], value: unknown, fallback: T): T {
@@ -42,11 +53,12 @@ export function oneOf<T extends string>(choices: readonly T[], value: unknown, f
 export const QUICK_REACTIONS: readonly string[] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 /** Read a saved look; anything unknown becomes the default. */
-export function lookFrom(theme: unknown, accent: unknown, textSize: unknown): Look {
+export function lookFrom(saved: Partial<Record<keyof Look, unknown>>): Look {
   return {
-    theme: oneOf(THEMES, theme, DEFAULT_LOOK.theme),
-    accent: oneOf(ACCENTS, accent, DEFAULT_LOOK.accent),
-    textSize: oneOf(Object.keys(TEXT_SIZES) as TextSize[], textSize, DEFAULT_LOOK.textSize),
+    theme: oneOf(THEMES, saved.theme, DEFAULT_LOOK.theme),
+    accent: oneOf(ACCENTS, saved.accent, DEFAULT_LOOK.accent),
+    textSize: oneOf(Object.keys(TEXT_SIZES) as TextSize[], saved.textSize, DEFAULT_LOOK.textSize),
+    lineStyle: oneOf(LINE_STYLES, saved.lineStyle, DEFAULT_LOOK.lineStyle),
   };
 }
 

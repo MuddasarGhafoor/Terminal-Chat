@@ -90,8 +90,6 @@ export const api = {
 
   setPanicKey: (key: PanicKey) => invoke<void>("set_panic_key", { key }),
 
-  panicHide: () => invoke<void>("panic_hide"),
-
   openLink: (url: string) => invoke<void>("open_link", { url }),
 
   /** Save an encrypted backup; returns the path of the file. */
@@ -109,9 +107,8 @@ export const api = {
 
   importSetup: (content: string) => invoke<void>("import_setup", { content }),
 
-  showWindow: () => invoke<void>("show_window"),
-
-  reportShortcutPress: () => invoke<void>("report_shortcut_press"),
+  /** Close the window, or hide it when the app keeps running in the tray. */
+  closeWindow: () => invoke<void>("close_window"),
 };
 
 /** The text of a failed command. The backend words these for the user. */
@@ -121,7 +118,6 @@ export function errorText(err: unknown): string {
 
 /** Event channel names emitted by the Rust backend. */
 export const events = {
-  TOGGLE_MODE: "tc:toggle-mode",
   LOCK: "tc:lock",
   MESSAGE: "tc:message",
   UPDATED: "tc:updated",
@@ -132,9 +128,6 @@ export const events = {
 } as const;
 
 export const on = {
-  toggleMode: (cb: () => void): Promise<UnlistenFn> =>
-    listen(events.TOGGLE_MODE, () => cb()),
-
   /** The window was closed to the tray, or the panic key was pressed. */
   lock: (cb: () => void): Promise<UnlistenFn> => listen(events.LOCK, () => cb()),
 

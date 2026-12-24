@@ -1,7 +1,8 @@
 import React from 'react';
 import {Linking, Pressable, StyleSheet, Text, View} from 'react-native';
+import {linePrefix} from '@shared/console';
 import {analyzeEmoji, parseFormatting, parseMessageContent, replyPreview, type TextSpan} from '@shared/messageText';
-import {STATUS, type Message} from '@shared/types';
+import {STATUS, type LineStyle, type Message} from '@shared/types';
 import {FONT_MONO, TERMINAL, type ThemeColors} from '../theme/theme';
 import {formatTime} from '../lib/format';
 import {MessageTicks} from './MessageTicks';
@@ -9,7 +10,10 @@ import {MessageTicks} from './MessageTicks';
 interface Props {
   colors: ThemeColors;
   message: Message;
+  userName: string;
   peerName: string;
+  /** How a line of the terminal view starts. */
+  lineStyle: LineStyle;
   query: string;
   flash: boolean;
   resolveOriginal: (id: string) => Message | undefined;
@@ -66,7 +70,9 @@ function splitBlocks(spans: TextSpan[]): TextSpan[][] {
 export function MessageBubble({
   colors,
   message,
+  userName,
   peerName,
+  lineStyle,
   query,
   flash,
   resolveOriginal,
@@ -108,21 +114,37 @@ export function MessageBubble({
     message.pinned && 'pinned',
     message.starred && '★',
     message.edited && !message.deleted && 'edited',
-    formatTime(message.timestamp),
+    // The other two show the time at the start of the line.
+    (!colors.terminal || lineStyle === 'path') && formatTime(message.timestamp),
   ]
     .filter(Boolean)
     .join('  ');
   const hasTicks = isOut && !message.deleted;
 
+  // In the terminal view the time just follows the text.
+  const status = message.status ?? STATUS.PENDING;
+  const ticks = hasTicks && <MessageTicks status={status} color={metaColor} readColor={colors.tickRead} />;
+  const inlineMeta = (
+    <Text style={[styles.time, {color: metaColor}]}>
+      {`   ${time}`}
+      {hasTicks && ' '}
+      {ticks}
+    </Text>
+  );
+
   // The time lies in the corner. Invisible text of the same width at the end of
   // the message keeps the place free, so it sits beside a short last line.
-  const spacer = (
+  const spacer = colors.terminal ? (
+    inlineMeta
+  ) : (
     <Text style={styles.spacer}>
       {`   ${time}${hasTicks ? '  ' + '✓'.repeat(Math.max(1, message.status)) : ''}`.replace(/ /g, '\u00a0')}
     </Text>
   );
   const author = colors.terminal && (
-    <Text style={{color: isOut ? colors.accent : TERMINAL.cyan}}>{isOut ? 'you' : peerName}&gt; </Text>
+    <Text style={{color: isOut ? colors.accent : TERMINAL.cyan}}>
+      {linePrefix(lineStyle, isOut ? userName : peerName, message.timestamp)}
+    </Text>
   );
 
   const renderSpan = (span: TextSpan, key: number) => {
@@ -156,7 +178,7 @@ export function MessageBubble({
         <Text style={textStyle}>
           {author}
           <Text style={{fontSize: size, lineHeight: size * 1.2}}>{body}</Text>
-          {colors.terminal && spacer}
+          {colors.terminal && inlineMeta}
         </Text>
       );
     }
@@ -170,7 +192,8 @@ export function MessageBubble({
               {highlight(part[0].text, query, `b${i}`)}
             </Text>
           </View>
-          {i === parts.length - 1 && <Text style={styles.metaLine}> </Text>}
+          {i === parts.length - 1 &&
+            (colors.terminal ? inlineMeta : <Text style={styles.metaLine}> </Text>)}
         </React.Fragment>
       ) : (
         <Text key={i} style={textStyle}>
@@ -229,16 +252,12 @@ export function MessageBubble({
 
           {renderBody()}
 
-          <View style={emojiOnly && !colors.terminal ? styles.meta : [styles.meta, styles.metaCorner]}>
-            <Text style={[styles.time, {color: metaColor}]}>{time}</Text>
-            {hasTicks && (
-              <MessageTicks
-                status={message.status ?? STATUS.PENDING}
-                color={metaColor}
-                readColor={colors.tickRead}
-              />
-            )}
-          </View>
+          {!colors.terminal && (
+            <View style={emojiOnly ? styles.meta : [styles.meta, styles.metaCorner]}>
+              <Text style={[styles.time, {color: metaColor}]}>{time}</Text>
+              {ticks}
+            </View>
+          )}
         </Pressable>
 
         {(mine || theirs) && (

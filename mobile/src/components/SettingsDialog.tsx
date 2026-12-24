@@ -2,7 +2,8 @@
 
 import React, {useState} from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
-import {ACCENTS, TEXT_SIZES, THEMES, type Look, type TextSize, type Theme} from '@shared/types';
+import {linePrefix} from '@shared/console';
+import {ACCENTS, LINE_STYLES, TEXT_SIZES, THEMES, type Look, type TextSize, type Theme} from '@shared/types';
 import {core, errorText} from '../core/session';
 import {colorsFor, type ThemeColors} from '../theme/theme';
 import {Dialog} from './Dialog';
@@ -10,13 +11,19 @@ import {Dialog} from './Dialog';
 interface Props {
   colors: ThemeColors;
   look: Look;
+  userName: string;
   onLookChange: (look: Look) => void;
   onDeleteChat: () => void;
   onClose: () => void;
 }
 
 const SECTIONS = ['Privacy', 'Appearance'] as const;
-const THEME_NAMES: Record<Theme, string> = {light: 'Light', dark: 'Dark', terminal: 'Terminal'};
+const THEME_NAMES: Record<Theme, string> = {
+  terminal: 'Terminal',
+  dark: 'Bubbles, dark',
+  light: 'Bubbles, light',
+};
+const EXAMPLE_TIME = Date.now();
 const SIZE_NAMES: Record<TextSize, string> = {
   small: 'Small',
   normal: 'Normal',
@@ -24,7 +31,7 @@ const SIZE_NAMES: Record<TextSize, string> = {
   huge: 'Very large',
 };
 
-export function SettingsDialog({colors, look, onLookChange, onDeleteChat, onClose}: Props) {
+export function SettingsDialog({colors, look, userName, onLookChange, onDeleteChat, onClose}: Props) {
   const [section, setSection] = useState<(typeof SECTIONS)[number]>('Privacy');
   const [busy, setBusy] = useState(false);
 
@@ -46,7 +53,7 @@ export function SettingsDialog({colors, look, onLookChange, onDeleteChat, onClos
       {section === 'Privacy' ? (
         <Privacy colors={colors} onDeleteChat={onDeleteChat} busy={busy} onBusy={setBusy} />
       ) : (
-        <Appearance colors={colors} look={look} onChange={onLookChange} />
+        <Appearance colors={colors} look={look} userName={userName} onChange={onLookChange} />
       )}
     </Dialog>
   );
@@ -159,7 +166,14 @@ function Privacy({colors, busy, onBusy, onDeleteChat}: PrivacyProps) {
   );
 }
 
-function Appearance({colors, look, onChange}: {colors: ThemeColors; look: Look; onChange: (look: Look) => void}) {
+interface AppearanceProps {
+  colors: ThemeColors;
+  look: Look;
+  userName: string;
+  onChange: (look: Look) => void;
+}
+
+function Appearance({colors, look, userName, onChange}: AppearanceProps) {
   const choice = (label: string, selected: boolean, onPress: () => void, fontSize = 14) => (
     <Pressable
       key={label}
@@ -172,10 +186,25 @@ function Appearance({colors, look, onChange}: {colors: ThemeColors; look: Look; 
   );
   return (
     <View style={styles.form}>
-      <Text style={[styles.label, {color: colors.fg}]}>Theme</Text>
+      <Text style={[styles.label, {color: colors.fg}]}>View</Text>
       <View style={styles.choices}>
         {THEMES.map(theme => choice(THEME_NAMES[theme], theme === look.theme, () => onChange({...look, theme})))}
       </View>
+      {colors.terminal && (
+        <>
+          <Text style={[styles.label, {color: colors.fg}]}>Start of a line</Text>
+          <View style={styles.choices}>
+            {LINE_STYLES.map(lineStyle =>
+              choice(
+                `${linePrefix(lineStyle, userName, EXAMPLE_TIME)}message`,
+                lineStyle === look.lineStyle,
+                () => onChange({...look, lineStyle}),
+                12,
+              ),
+            )}
+          </View>
+        </>
+      )}
       <Text style={[styles.label, {color: colors.fg}]}>Accent colour</Text>
       <View style={styles.choices}>
         {ACCENTS.map(accent => (

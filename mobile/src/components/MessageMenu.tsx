@@ -6,9 +6,12 @@ import {QUICK_REACTIONS, type Message} from '@shared/types';
 import type {ThemeColors} from '../theme/theme';
 import {EmojiPicker} from './EmojiPicker';
 
+export type MenuPage = 'menu' | 'emoji' | 'delete';
+
 interface Props {
   colors: ThemeColors;
   message: Message;
+  startPage: MenuPage;
   onClose: () => void;
   /** An empty emoji takes the reaction back. */
   onReact: (emoji: string) => void;
@@ -21,7 +24,7 @@ interface Props {
 
 export function MessageMenu(props: Props) {
   const {colors, message, onClose, onDelete} = props;
-  const [page, setPage] = useState<'menu' | 'emoji' | 'delete'>('menu');
+  const [page, setPage] = useState<MenuPage>(props.startPage);
   const own = message.direction === 'out';
 
   const react = (emoji: string) => {

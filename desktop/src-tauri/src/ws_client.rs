@@ -447,7 +447,7 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
 fn notify_if_away(app: &AppHandle) {
     let state = app.state::<AppState>();
     if !state.is_reading() && state.device_settings().notifications_enabled {
-        notifications::notify_activity(app);
+        notifications::new_message(app);
     }
 }
 

@@ -1,9 +1,9 @@
 /* ==========================================================================
    TerminalChat global styles.
-   Three themes (dark default, light, terminal) via [data-theme] on <html>, and
-   an accent colour via [data-accent]. The terminal is always a dark console
-   regardless of theme; only the chat interface switches. Layout is fixed to the window (no page scroll); only the message
-   area scrolls.
+   Three views via [data-theme] on <html>: terminal (the default) shows the chat
+   as lines of a console, dark and light show bubbles. An accent colour comes via
+   [data-accent]. The start screen is a dark console in every view. Layout is
+   fixed to the window (no page scroll); only the message area scrolls.
    ========================================================================== */
 
 :root {
@@ -25,7 +25,7 @@
   --text-scale: 1;
 }
 
-/* ---- Dark theme (default) ---- */
+/* ---- Dark theme ---- */
 :root,
 :root[data-theme="dark"] {
   --bg: #0c1017;
@@ -206,103 +206,84 @@ kbd {
 }
 
 /* ==========================================================================
-   Terminal
+   Start screen, and the line to type on
    ========================================================================== */
 
-.terminal {
+.start {
   position: absolute;
   inset: 0;
   background: var(--term-bg);
   color: var(--term-fg);
   font-family: var(--font-mono);
   font-size: 13.5px;
-  line-height: 1.55;
-  display: flex;
-  flex-direction: column;
-  transition: filter 0.18s ease, opacity 0.18s ease;
-}
-.terminal--hidden {
-  visibility: hidden;
-  pointer-events: none;
-}
-.terminal--dimmed {
-  filter: brightness(0.5) blur(1px);
-}
-.terminal__scroll {
-  flex: 1;
+  line-height: 1.5;
+  padding: 12px 14px;
   overflow-y: auto;
-  padding: 16px 18px 8px;
-  scrollbar-width: thin;
-  scrollbar-color: #1c3a2a transparent;
+  cursor: text;
+  user-select: text;
 }
-.terminal__scroll::-webkit-scrollbar {
-  width: 10px;
-}
-.terminal__scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.terminal__scroll::-webkit-scrollbar-thumb {
-  background: #1c3a2a;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  border-radius: 6px;
-}
-.terminal__scroll::-webkit-scrollbar-thumb:hover {
-  background: #2f6b45;
-  background-clip: padding-box;
-}
-.terminal__line {
+.start__line {
+  min-height: 1.5em;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
-.terminal__line--prompt {
-  color: var(--term-prompt);
-}
-.terminal__line--info {
-  color: var(--term-fg);
-}
-.terminal__line--ok {
-  color: var(--term-green);
-}
-.terminal__line--warn {
-  color: var(--term-yellow);
-}
-.terminal__line--error {
+.start__line--error {
   color: var(--term-red);
 }
-.terminal__line--progress {
-  color: var(--term-cyan);
-  font-variant-numeric: tabular-nums;
+
+.start::-webkit-scrollbar,
+:root[data-theme="terminal"] .messages::-webkit-scrollbar {
+  width: 12px;
 }
-.terminal__line--muted {
-  color: var(--term-muted);
+.start::-webkit-scrollbar-thumb {
+  background: #2b3642;
+  border: 3px solid var(--term-bg);
 }
-.terminal__prompt {
+
+.prompt-line {
   position: relative;
-  margin-top: 2px;
 }
-.terminal__input {
+.prompt-line__text,
+.prompt-line__field {
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.prompt-line__text {
+  min-height: 1.5em;
+}
+.prompt-line__field {
   position: absolute;
   inset: 0;
+  display: block;
   width: 100%;
-  opacity: 0;
-  border: none;
+  height: 100%;
+  margin: 0;
   padding: 0;
-  cursor: default;
-  pointer-events: none;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  user-select: text;
 }
-.terminal__ps1 {
-  color: var(--term-prompt);
+.prompt-line__field::selection {
+  background: rgba(88, 166, 255, 0.35);
 }
-.terminal__cursor {
-  display: inline-block;
-  min-width: 9px;
-  height: 17px;
-  line-height: 17px;
-  vertical-align: text-bottom;
-  background: var(--term-green);
+.prompt-line__cursor {
+  background: var(--term-fg);
   color: var(--term-bg);
-  animation: term-blink 1s steps(1) infinite;
+  animation: term-blink 1.1s steps(1) infinite;
+}
+.prompt-line:not(:focus-within) .prompt-line__cursor {
+  background: none;
+  color: inherit;
+  outline: 1px solid var(--term-muted);
+  outline-offset: -1px;
+  animation: none;
 }
 @keyframes term-blink {
   50% {
@@ -310,8 +291,9 @@ kbd {
     color: inherit;
   }
 }
+
 /* ==========================================================================
-   Auth overlay
+   Setup
    ========================================================================== */
 
 .auth-overlay {
@@ -329,7 +311,6 @@ kbd {
   width: min(420px, 90vw);
   background: var(--term-bg);
   border: 1px solid #223040;
-  border-radius: 12px;
   box-shadow: var(--shadow);
   padding: 22px;
   font-family: var(--font-mono);
@@ -433,7 +414,6 @@ ul.auth-box__text {
   font-family: var(--font-mono);
   font-size: 13px;
   padding: 9px 16px;
-  border-radius: 7px;
   border: 1px solid transparent;
   cursor: pointer;
 }
@@ -859,10 +839,6 @@ ul.auth-box__text {
 .bubble__text--deleted {
   font-style: italic;
   opacity: 0.7;
-}
-.bubble__author {
-  display: none;
-  user-select: none;
 }
 .bubble__code,
 .bubble__code-block {
@@ -1599,30 +1575,90 @@ ul.auth-box__text {
 }
 
 /* ==========================================================================
-   The chat in the terminal theme: plain lines instead of bubbles
+   The terminal view: lines instead of bubbles, words instead of icons
    ========================================================================== */
 
+:root[data-theme="terminal"] .topbar {
+  min-height: 0;
+  padding: 5px 14px;
+  font-size: 13px;
+}
+:root[data-theme="terminal"] .topbar__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+:root[data-theme="terminal"] .topbar__name {
+  font-size: 13.5px;
+  color: var(--term-cyan);
+}
+:root[data-theme="terminal"] .topbar__status.is-online {
+  color: var(--accent);
+}
+:root[data-theme="terminal"] .topbar__dot {
+  display: none;
+}
+:root[data-theme="terminal"] .topbar__status::before {
+  content: "[";
+  margin-right: -6px;
+}
+:root[data-theme="terminal"] .topbar__status::after {
+  content: "]";
+  margin-left: -6px;
+}
+:root[data-theme="terminal"] .topbar__icon-btn {
+  width: auto;
+  height: auto;
+  padding: 3px 8px;
+  border-radius: 0;
+  font-size: 13px;
+}
+:root[data-theme="terminal"] .topbar__icon-btn:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+:root[data-theme="terminal"] .topbar__search {
+  border-radius: 0;
+}
+:root[data-theme="terminal"] .messages__inner {
+  max-width: none;
+}
+:root[data-theme="terminal"] .messages {
+  padding: 10px 14px;
+  user-select: text;
+}
+:root[data-theme="terminal"] .messages__empty {
+  text-align: left;
+  margin: 0;
+  padding: 0;
+  font-size: calc(13.5px * var(--text-scale));
+}
+:root[data-theme="terminal"] .messages-area,
+:root[data-theme="terminal"] .line-input {
+  cursor: text;
+}
 :root[data-theme="terminal"] .bubble-row {
   justify-content: flex-start;
-  margin: 1px 0;
+  margin: 0;
 }
-:root[data-theme="terminal"] .bubble-row.has-reactions {
-  margin-bottom: 1px;
+:root[data-theme="terminal"] .bubble-row:hover {
+  background: rgba(255, 255, 255, 0.03);
 }
 :root[data-theme="terminal"] .bubble__actions {
   order: 1;
+  /* The buttons must not push the lines apart. */
+  height: 0;
 }
 :root[data-theme="terminal"] .bubble {
   max-width: calc(100% - 100px);
-  padding: 1px 6px;
+  padding: 0;
   background: none;
-  border-radius: 3px;
+  border-radius: 0;
   box-shadow: none;
   font-size: calc(13.5px * var(--text-scale));
   line-height: 1.5;
 }
 :root[data-theme="terminal"] .bubble__author {
-  display: inline;
   color: var(--term-cyan);
 }
 :root[data-theme="terminal"] .bubble--out .bubble__author {
@@ -1630,28 +1666,57 @@ ul.auth-box__text {
 }
 :root[data-theme="terminal"] .bubble__emoji {
   display: inline;
-  font-size: 1.5em;
+  font-size: 1.3em;
+  line-height: 1;
 }
 :root[data-theme="terminal"] .bubble__meta {
-  margin: calc(1.5em * var(--text-scale) - 8px) 0 0 16px;
+  float: none;
+  display: inline-flex;
+  margin: 0 0 0 12px;
+  vertical-align: baseline;
 }
 :root[data-theme="terminal"] .bubble__quote {
   background: none;
   border-radius: 0;
-  margin: 3px 0 0;
+  margin: 2px 0 0;
+  padding-block: 0;
 }
 :root[data-theme="terminal"] .bubble__code,
 :root[data-theme="terminal"] .bubble__code-block {
   background: #151d27;
+  border-radius: 0;
 }
 :root[data-theme="terminal"] .reactions {
   position: static;
-  margin: 2px 0 4px;
+  margin: 1px 0 3px;
 }
 :root[data-theme="terminal"] .reactions__chip,
-:root[data-theme="terminal"] .day-separator span {
-  border-radius: 3px;
+:root[data-theme="terminal"] .modal,
+:root[data-theme="terminal"] .menu,
+:root[data-theme="terminal"] .btn,
+:root[data-theme="terminal"] .modal__input,
+:root[data-theme="terminal"] .setting__select,
+:root[data-theme="terminal"] .size-choice,
+:root[data-theme="terminal"] .theme-choice,
+:root[data-theme="terminal"] .settings__tab,
+:root[data-theme="terminal"] .jump {
+  border-radius: 0;
   box-shadow: none;
+}
+:root[data-theme="terminal"] .btn {
+  padding-inline: 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+:root[data-theme="terminal"] .day-separator {
+  justify-content: flex-start;
+  margin: 8px 0 2px;
+}
+:root[data-theme="terminal"] .day-separator span {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--term-muted);
 }
 :root[data-theme="terminal"] .bubble.is-flash {
   animation-name: line-flash;
@@ -1662,8 +1727,55 @@ ul.auth-box__text {
   }
 }
 
+.line-input {
+  font-family: var(--font-mono);
+  font-size: calc(13.5px * var(--text-scale));
+  line-height: 1.5;
+}
+.line-input .prompt-line__prompt {
+  color: var(--accent);
+}
+.line-input__output {
+  white-space: pre-wrap;
+  color: var(--fg-dim);
+  margin: 6px 0;
+}
+.line-input__output.is-error {
+  color: var(--danger);
+}
+.line-input__target {
+  color: var(--term-yellow);
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line-input__target button {
+  font: inherit;
+  color: var(--fg-dim);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+.line-input__target button:hover {
+  color: var(--fg);
+}
+
+.choices--lines {
+  flex-direction: column;
+  align-items: stretch;
+}
+.choices--lines .size-choice {
+  display: block;
+  width: auto;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
 /* ==========================================================================
-   Movement. Going back to the terminal never has any.
+   Movement. Locking never has any.
    ========================================================================== */
 
 .bubble-row.is-fresh {

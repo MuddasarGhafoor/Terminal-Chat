@@ -5,79 +5,19 @@
 // (or Ctrl+B, Ctrl+I, Ctrl+E) puts marks around the selected text.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Bold, Check, Code, Italic, Smile, SendHorizontal, SquareCode, Type, X } from "lucide-react";
-import { EmojiPicker } from "./EmojiPicker";
+import { Check, Smile, SendHorizontal, Type, X } from "lucide-react";
 import { parseMessageContent, replyPreview } from "@shared/messageText";
-import type { ComposeTarget, Theme } from "../types";
+import { FORMATS, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
+import type { Theme } from "../types";
+import { EmojiPicker } from "./EmojiPicker";
 
-interface ComposerProps {
-  /** Send or save; false means it failed and the text must stay. */
-  onSubmit: (text: string) => Promise<boolean>;
-  theme: Theme;
-  peerName: string;
-  /** The message being replied to or edited, or null. */
-  target: ComposeTarget | null;
-  onCancelTarget: () => void;
-  /** Unsent text, which outlives this component while the chat is locked. */
-  draftRef: React.MutableRefObject<string>;
-  /** Called now and then while typing. */
-  onTyping: () => void;
-  error: string | null;
-}
-
-const MAX_CHARS = 8000;
-/** Tell the other person about typing at most this often. */
-const TYPING_EVERY_MS = 5000;
-
-const FORMATS = [
-  { label: "Bold", keys: "Ctrl+B", icon: Bold, before: "*", after: "*" },
-  { label: "Italic", keys: "Ctrl+I", icon: Italic, before: "_", after: "_" },
-  { label: "Code", keys: "Ctrl+E", icon: Code, before: "`", after: "`" },
-  { label: "Code block", keys: "", icon: SquareCode, before: "```\n", after: "\n```" },
-] as const;
-type Format = (typeof FORMATS)[number];
-
-export function Composer({
-  onSubmit,
-  theme,
-  peerName,
-  target,
-  onCancelTarget,
-  draftRef,
-  onTyping,
-  error,
-}: ComposerProps) {
-  const [text, setText] = useState(draftRef.current);
-  const [busy, setBusy] = useState(false);
-  const [popover, setPopover] = useState<"emoji" | "format" | null>(null);
-  const typingSentAt = useRef(0);
+export function Composer(props: ComposerProps & { theme: Theme }) {
+  const { theme, peerName, target, onCancelTarget, error } = props;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { text, type, busy, editing, submit, insert, applyFormat, formatKey } = useComposer(props, textareaRef);
+  const [popover, setPopover] = useState<"emoji" | "format" | null>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
-
-  const editing = target?.kind === "edit" ? target.message : null;
-
-  // An edit borrows the input; the draft comes back when it ends.
-  const editedId = editing?.id;
-  useEffect(() => {
-    if (!editing) return;
-    setText(parseMessageContent(editing.content).body);
-    return () => setText(draftRef.current);
-    // Only when another message is edited, not when its ticks change.
-  }, [editedId]);
-
-  const type = (next: string) => {
-    setText(next);
-    if (!editing) draftRef.current = next;
-    if (next.trim() && Date.now() - typingSentAt.current > TYPING_EVERY_MS) {
-      typingSentAt.current = Date.now();
-      onTyping();
-    }
-  };
-
-  useEffect(() => {
-    textareaRef.current?.focus();
-  }, [target]);
 
   // Grow with the text, up to a limit.
   useLayoutEffect(() => {
@@ -109,19 +49,6 @@ export function Composer({
     };
   }, [popover]);
 
-  const submit = async () => {
-    const trimmed = text.trim();
-    if (!trimmed || busy) return;
-    setBusy(true);
-    const done = await onSubmit(trimmed);
-    setBusy(false);
-    // After an edit the draft returns by itself. Keep what was typed meanwhile.
-    const now = textareaRef.current?.value ?? "";
-    if (done && !editing && now.startsWith(text)) type(now.slice(text.length));
-    // The next text is news again.
-    if (done) typingSentAt.current = 0;
-  };
-
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -129,38 +56,10 @@ export function Composer({
     } else if (e.key === "Escape" && target && !popover) {
       e.preventDefault();
       onCancelTarget();
-    } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
-      const format = FORMATS.find((f) => f.keys === `Ctrl+${e.key.toUpperCase()}`);
-      if (!format) return;
-      e.preventDefault();
-      applyFormat(format);
+    } else {
+      formatKey(e);
     }
   };
-
-  /** Replace the selection; what is selected afterwards counts from its start. */
-  const replaceSelection = (change: (selected: string) => { text: string; from: number; to: number }) => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const { selectionStart: start, selectionEnd: end } = el;
-    const { text: inserted, from, to } = change(text.slice(start, end));
-    const next = text.slice(0, start) + inserted + text.slice(end);
-    if (next.length > MAX_CHARS) return;
-    type(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + from, start + to);
-    });
-  };
-
-  const insertEmoji = (emoji: string) =>
-    replaceSelection(() => ({ text: emoji, from: emoji.length, to: emoji.length }));
-
-  const applyFormat = ({ before, after }: Format) =>
-    replaceSelection((selected) => ({
-      text: before + selected + after,
-      from: before.length,
-      to: before.length + selected.length,
-    }));
 
   const toggle = (which: "emoji" | "format") => setPopover((open) => (open === which ? null : which));
 
@@ -168,7 +67,7 @@ export function Composer({
     <div className="composer">
       {popover === "emoji" && (
         <div className="composer__popover" ref={anchorRef}>
-          <EmojiPicker onPick={insertEmoji} theme={theme} />
+          <EmojiPicker onPick={insert} theme={theme} />
         </div>
       )}
       {popover === "format" && (

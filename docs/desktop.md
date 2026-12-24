@@ -5,7 +5,7 @@ no commands. To run or build it, see [setup.md](setup.md) and
 [commands.md](commands.md).
 
 ```
-Open app → fake Linux terminal → Ctrl + Shift + Space ×3 → login → chat
+Open app → start screen → "chat" → password → chat
 ```
 
 ## What it is
@@ -15,21 +15,21 @@ running inside a Rust shell. The two halves have clear jobs:
 
 - **Rust backend** (`desktop/src-tauri/src/`) owns everything sensitive and
   stateful - configuration, cryptography, the encrypted SQLite database, the relay
-  WebSocket client, notifications, the global shortcut, and the per-install device
+  WebSocket client, notifications, the panic key, and the per-install device
   id.
-- **React frontend** (`desktop/src/`) only renders the UI (terminal, login, chat)
+- **React frontend** (`desktop/src/`) only renders the UI (start screen, chat)
   and talks to the backend through one bridge file, `api.ts`. It never touches the
   network, the database, or keys directly.
 
 They communicate over Tauri's IPC: the frontend **invokes** backend commands and
 **listens** for backend events (new message, tick change, connection up/down, peer
-presence, the secret chord).
+presence, lock).
 
 ## Backend modules
 
 | File | Job |
 | --- | --- |
-| `lib.rs` | Wires plugins, state, the shortcut, and the relay task together at startup. |
+| `lib.rs` | Wires plugins, state, the tray, and the relay task together at startup. |
 | `config.rs` | Loads and validates `app.config.json` + `identity.json`; resolves which config directory to use. |
 | `crypto.rs` | Argon2id, X25519 ECDH, HKDF-SHA256, AES-256-GCM (with unit tests). |
 | `account.rs` | Changing the password: new identity and database key in one step. |
@@ -43,21 +43,23 @@ presence, the secret chord).
 | `window.rs` | Showing and hiding the window, and the tray icon. |
 | `settings.rs` | Settings of this device (notifications, close to tray, panic key). |
 | `notifications.rs` | Content-free notifications. |
-| `shortcut.rs` | Global Ctrl+Shift+Space×3 detection (with an in-window fallback) and the panic key. |
+| `shortcut.rs` | The panic key, caught for the whole computer. |
 | `commands.rs` | The IPC command surface the frontend calls. |
 | `state.rs` | In-memory app state (session, relay handle, presence, device id, device settings). |
 
 ## Frontend structure
 
-The UI is a small **state machine** with three modes - `terminal` → `auth` →
-`chat` - in `src/App.tsx`. Key pieces: `Terminal.tsx` (boot animation + idle
-feed), `AuthPrompt.tsx` (login), `Chat.tsx` (the live message list and wiring),
-`TopBar.tsx` (peer presence + actions + search), `MessageList.tsx` and
-`MessageBubble.tsx`, `MessageMenu.tsx`, `PinnedBar.tsx`, `StarredDialog.tsx`,
-`Composer.tsx`, `SettingsDialog.tsx` with one file per section, and `Setup.tsx`
-(first run). The reply/emoji/link/formatting logic (`messageText`) and the pretend
-shell of the terminal (`shell`) are shared modules, imported via the `@shared`
-alias, so they are identical to mobile.
+`src/App.tsx` switches between two screens. `StartScreen.tsx` is the console with the
+commands and the password; `Chat.tsx` is the live message list and wiring. The chat
+is drawn as lines or as bubbles by the same `MessageList.tsx` and
+`MessageBubble.tsx`; what differs is where you type: `TerminalInput.tsx` (the last
+line, with commands) or `Composer.tsx` (the message box). Both share
+`hooks/useComposer.ts`, and the two consoles share `PromptLine.tsx`. Around them:
+`TopBar.tsx` (peer presence + actions + search),
+`MessageMenu.tsx`, `PinnedBar.tsx`, `StarredDialog.tsx`, `SettingsDialog.tsx` with
+one file per section, and `Setup.tsx` (first run). The reply/emoji/link/formatting
+logic (`messageText`) and the words and commands of the terminal (`console`) are
+shared modules, imported via the `@shared` alias, so they are identical to mobile.
 
 ## How an install knows which user it is
 
