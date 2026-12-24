@@ -18,8 +18,8 @@ encryption, and the relay. The secret reveal gesture is **Ctrl + Shift + Space
   - the disguise stays clean. The same gesture from chat returns to the terminal
   **instantly**, with no confirmation or delay; the session keeps running
   underneath, so nothing is missed. Unsent text is kept.
-- **Neutral names.** The window title, app name and notifications say "Terminal"
-  and nothing about chatting.
+- **Neutral wording.** The window title, tray icon and notification texts say
+  nothing about chatting.
 - **Auto-lock.** The desktop returns to the terminal after 5 minutes without use
   (adjustable, or off). The phone does so after more than a minute away from the
   app.

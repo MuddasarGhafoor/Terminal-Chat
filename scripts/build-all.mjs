@@ -49,13 +49,13 @@ const USERS = [
   {
     key: 'alpha',
     username: 'alpha',
-    productName: 'Terminal Console (Alpha)',
+    productName: 'TerminalChat (Alpha)',
     identifier: 'com.terminalchat.desktop.alpha',
   },
   {
     key: 'beta',
     username: 'beta',
-    productName: 'Terminal Console (Beta)',
+    productName: 'TerminalChat (Beta)',
     identifier: 'com.terminalchat.desktop.beta',
   },
 ];

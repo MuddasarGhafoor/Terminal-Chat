@@ -220,7 +220,7 @@ pnpm -C mobile lint
 ## Handy one-liners
 
 ```bash
-pnpm icons                     # regenerate app icons from source art
+pnpm icons                     # rebuild the desktop icons from desktop/src/assets/logo.svg
 ```
 
 ```bash

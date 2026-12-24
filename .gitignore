@@ -26,6 +26,13 @@ mobile/src/config/*.json
 # Collected installable apps produced by `pnpm build:all`.
 dist-apps/
 
+# Extra icon sizes that `pnpm icons` also writes and nothing uses.
+desktop/src-tauri/icons/64x64.png
+desktop/src-tauri/icons/Square*.png
+desktop/src-tauri/icons/StoreLogo.png
+desktop/src-tauri/icons/android/
+desktop/src-tauri/icons/ios/
+
 # OS noise
 .DS_Store
 Thumbs.db

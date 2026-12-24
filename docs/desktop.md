@@ -75,8 +75,8 @@ an install is comes from its **config directory**, resolved in this order:
    any of these places.
 
 When you build all four apps at once, each desktop installer also gets a distinct
-product name and identifier (e.g. "Terminal Console (Alpha)" vs
-"Terminal Console (Beta)"), so the two can even be installed side by side on one machine for
+product name and identifier (e.g. "TerminalChat (Alpha)" vs
+"TerminalChat (Beta)"), so the two can even be installed side by side on one machine for
 testing.
 
 ## Local data

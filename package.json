@@ -7,7 +7,7 @@
     "setup:demo": "cargo run --release -p terminalchat-keytool -- demo --out config",
     "relay": "cargo run --release -p terminalchat-relay -- --config config/relay.config.json",
     "keytool": "cargo run --release -p terminalchat-keytool --",
-    "icons": "node scripts/generate-icons.mjs",
+    "icons": "pnpm -C desktop tauri icon src/assets/logo.svg",
     "dev:setup": "node scripts/dev-setup.mjs",
     "build:all": "node scripts/build-all.mjs",
     "build:all:desktop": "node scripts/build-all.mjs --desktop-only",

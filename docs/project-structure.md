@@ -58,6 +58,7 @@ desktop/
 │   ├── components/        #   Terminal, AuthPrompt, Setup, Chat, TopBar, MessageList, Composer, dialogs, …
 │   ├── hooks/             #   React hooks
 │   ├── lib/               #   small frontend helpers
+│   ├── assets/            #   logo.svg, the source of the app icons (`pnpm icons`)
 │   ├── styles/            #   CSS (the color palette mobile mirrors)
 │   └── types.ts           #   frontend types
 │
@@ -193,8 +194,7 @@ Run via `pnpm setup:demo` (or `pnpm keytool -- …`). The work itself is in
 scripts/
 ├── build-all.mjs        # the "four apps from one command" build (pnpm build:all)
 ├── dev-setup.mjs        # one-command dev prep (deps + Rust + config + mobile provisioning)
-├── provision-mobile.mjs # copies a user's config into mobile/src/config (bakes identity+relay)
-└── generate-icons.mjs   # regenerates app icons
+└── provision-mobile.mjs # copies a user's config into mobile/src/config (bakes identity+relay)
 ```
 
 If you rename the two users, also update the `USERS` array in `build-all.mjs`.
