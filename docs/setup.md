@@ -203,8 +203,8 @@ pnpm dev:user-b
   Each sets `TERMINALCHAT_CONFIG_DIR` to the right `config/<user>/` folder and
   opens a Tauri dev window with hot reload. Start `dev:user-a` first and leave it
   running: `dev:user-b` uses its dev server.
-- In each window: press **Ctrl + Shift + Space ×3**, then log in as `alpha` or
-  `beta` with the password you chose in section 3. Send messages between the
+- In each window: press **Ctrl + Shift + Space ×3**, then enter the password you
+  chose in section 3 for that window's user. Send messages between the
   two windows.
 
 ### Running the mobile app in development
@@ -410,7 +410,7 @@ pnpm build:all -- --user alpha # just Alpha's desktop + mobile
    source" if prompted). Open the app.
 4. In each app: do the reveal gesture (**Ctrl + Shift + Space ×3** on desktop, a
    **two-finger swipe down** on mobile) and log in with that user's
-   username/password.
+   password.
 5. **Verify:** the top bar shows the other person **Online** once they are
    connected, and a sent message's ticks climb `✓ → ✓✓ → ✓✓✓`. Try having one
    person online on both their desktop and phone at once - both receive messages,

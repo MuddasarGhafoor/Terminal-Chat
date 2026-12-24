@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api";
+import { useEscape } from "../hooks/useEscape";
 
 interface DeleteChatDialogProps {
   onDeleted: () => void;
@@ -18,12 +19,8 @@ export function DeleteChatDialog({ onDeleted, onClose }: DeleteChatDialogProps) 
 
   useEffect(() => {
     inputRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
+  useEscape(onClose);
 
   const confirm = async (e: React.FormEvent) => {
     e.preventDefault();

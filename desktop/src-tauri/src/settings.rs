@@ -1,4 +1,5 @@
-//! Settings of this device: notifications, and what closing the window does.
+//! Settings of this device: notifications, what closing the window does, and the
+//! panic key.
 //!
 //! They are plain (non-secret) values in a small file next to the databases, so
 //! they also apply before login. They are never synchronized.
@@ -9,17 +10,30 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tracing::warn;
 
+/// The key that hides everything at once.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PanicKey {
+    Off,
+    F6,
+    F7,
+    F8,
+    #[default]
+    F9,
+    Pause,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DeviceSettings {
     pub notifications_enabled: bool,
     /// Closing the window keeps the app running in the tray.
     pub close_to_tray: bool,
+    pub panic_key: PanicKey,
 }
 
 impl Default for DeviceSettings {
     fn default() -> Self {
-        DeviceSettings { notifications_enabled: true, close_to_tray: true }
+        DeviceSettings { notifications_enabled: true, close_to_tray: true, panic_key: PanicKey::default() }
     }
 }
 
@@ -57,6 +71,6 @@ mod tests {
     #[test]
     fn a_file_from_the_first_version_keeps_its_value() {
         let s: DeviceSettings = serde_json::from_str(r#"{"notificationsEnabled": false}"#).unwrap();
-        assert_eq!(s, DeviceSettings { notifications_enabled: false, close_to_tray: true });
+        assert_eq!(s, DeviceSettings { notifications_enabled: false, ..Default::default() });
     }
 }

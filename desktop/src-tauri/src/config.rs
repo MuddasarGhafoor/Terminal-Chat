@@ -17,30 +17,34 @@
 //!    installer is built, so nothing has to be copied after installation.
 //! 3. The OS per-app config directory (e.g. `%APPDATA%/com.terminalchat.desktop`)
 //!    - written by the first-run setup screen.
+//!
+//! A password that was changed in the app replaces the one in these files (see
+//! account.rs).
 
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use crate::account;
 use crate::error::{AppError, AppResult};
 
 pub const APP_CONFIG_FILE: &str = "app.config.json";
 pub const IDENTITY_FILE: &str = "identity.json";
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UserEntry {
     pub username: String,
     /// Argon2id PHC-format hash of the login password. Present only for the
     /// local user; the peer's hash is never distributed.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password_hash: Option<String>,
     /// Base64-encoded X25519 public key.
     pub x25519_public: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppConfig {
     /// e.g. "ws://relay.example.com:9443" or "wss://relay.example.com".
@@ -53,14 +57,14 @@ pub struct AppConfig {
     pub users: Vec<UserEntry>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EncryptedBlob {
     pub nonce: String,
     pub ciphertext: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IdentityFile {
     pub username: String,
@@ -129,6 +133,13 @@ impl AppConfig {
             .password_hash
             .as_deref()
             .expect("validated: local user has a password hash")
+    }
+
+    pub fn set_local_password_hash(&mut self, hash: String) {
+        let local = self.local_username.clone();
+        if let Some(user) = self.users.iter_mut().find(|u| u.username == local) {
+            user.password_hash = Some(hash);
+        }
     }
 
     pub fn peer_user(&self) -> &UserEntry {
@@ -211,7 +222,9 @@ pub fn load(app: &AppHandle) -> AppResult<LoadedConfig> {
             .map_err(|e| AppError::Config(format!("cannot read {} ({e})", path.display())))
     };
     let (raw_config, raw_identity) = (read(APP_CONFIG_FILE)?, read(IDENTITY_FILE)?);
-    parse(&raw_config, &raw_identity, dir)
+    let mut loaded = parse(&raw_config, &raw_identity, dir)?;
+    account::apply(app, &mut loaded);
+    Ok(loaded)
 }
 
 /// True for a fresh install: no account anywhere, so the setup screen is shown.

@@ -11,11 +11,13 @@
 //! continues with an empty local history rather than crashing. Any other error
 //! (a locked or read-only file) is reported and leaves the file alone.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, Row};
 use serde::Serialize;
 use tracing::{error, warn};
+use zeroize::Zeroizing;
 
 use crate::control::{self, Control};
 use crate::crypto;
@@ -39,7 +41,7 @@ const DELETED_FOR_ALL: i64 = 1;
 /// delivers again does not come back.
 const DELETED_HERE: i64 = 2;
 
-/// `messages.kind` values: a message people see, or an edit / deletion.
+/// `messages.kind` values: a message people see, or a change to one.
 const KIND_TEXT: i64 = 0;
 const KIND_CONTROL: i64 = 1;
 
@@ -77,14 +79,33 @@ CREATE TABLE IF NOT EXISTS settings (
 ) STRICT;
 ";
 
+/// Which salt the key of this database was made with. Written together with the
+/// newly sealed rows when the password changes (see account.rs).
+const KEY_SALT_SETTING: &str = "db_salt";
+
 /// Columns added after the first release: (name, definition).
 const ADDED_COLUMNS: &[(&str, &str)] = &[
     ("kind", "INTEGER NOT NULL DEFAULT 0"),
-    ("target_id", "TEXT"), // edits / deletions: the message they change
+    ("target_id", "TEXT"), // changes: the message they are about
     ("edited_at", "INTEGER"),
     ("deleted", "INTEGER NOT NULL DEFAULT 0"),
     ("needs_send", "INTEGER NOT NULL DEFAULT 0"), // outgoing: not on the relay yet
+    ("reactions", "BLOB"), // sealed like `content`, see `Reactions`
+    ("pinned", "INTEGER NOT NULL DEFAULT 0"),
+    ("pin_changed_at", "INTEGER NOT NULL DEFAULT 0"),
+    ("starred", "INTEGER NOT NULL DEFAULT 0"), // only on this device
 ];
+
+/// The open database and the key its contents are sealed with. They sit behind
+/// one lock, because changing the password replaces the key.
+pub struct Store {
+    pub conn: Connection,
+    pub key: Zeroizing<[u8; 32]>,
+}
+
+/// Who reacted with what, and when. Taking a reaction back leaves an empty one,
+/// so an older reaction that arrives late cannot bring it back.
+type Reactions = BTreeMap<String, (String, i64)>;
 
 /// Wire/UI representation of a message with decrypted content.
 #[derive(Debug, Clone, Serialize)]
@@ -99,6 +120,11 @@ pub struct MessageDto {
     pub edited: bool,
     /// Deleted for everyone; `content` is empty.
     pub deleted: bool,
+    pub my_reaction: Option<String>,
+    pub peer_reaction: Option<String>,
+    pub pinned: bool,
+    /// Only on this device.
+    pub starred: bool,
 }
 
 /// One page of history, oldest first.
@@ -254,8 +280,67 @@ fn unseal(db_key: &[u8; 32], id: &str, blob: &[u8]) -> AppResult<String> {
     String::from_utf8(plaintext).map_err(|_| AppError::Crypto("stored message is not valid UTF-8".into()))
 }
 
+/// Reactions are sealed like the text, but cannot be mistaken for it.
+fn reactions_aad(id: &str) -> String {
+    format!("{id}|reactions")
+}
+
+fn seal_reactions(db_key: &[u8; 32], id: &str, reactions: &Reactions) -> AppResult<Vec<u8>> {
+    seal(db_key, &reactions_aad(id), &serde_json::to_string(reactions)?)
+}
+
+fn unseal_reactions(db_key: &[u8; 32], id: &str, blob: Option<&[u8]>) -> AppResult<Reactions> {
+    match blob {
+        Some(blob) => Ok(serde_json::from_str(&unseal(db_key, &reactions_aad(id), blob)?)?),
+        None => Ok(Reactions::new()),
+    }
+}
+
+/// Seal everything under a new key. `salt` is what the key was made with; it is
+/// saved in the same step, so key and rows can never disagree.
+pub fn change_key(store: &mut Store, new_key: Zeroizing<[u8; 32]>, salt: &str) -> AppResult<()> {
+    let tx = store.conn.transaction()?;
+    {
+        let rows: Vec<(String, Vec<u8>, Option<Vec<u8>>)> = tx
+            .prepare("SELECT id, content, reactions FROM messages")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut update = tx.prepare("UPDATE messages SET content = ?1, reactions = ?2 WHERE id = ?3")?;
+        for (id, content, reactions) in rows {
+            let content = match unseal(&store.key, &id, &content) {
+                Ok(text) => seal(&new_key, &id, &text)?,
+                Err(e) => {
+                    // It could not be shown before either.
+                    warn!("leaving undecryptable message {id} as it is: {e}");
+                    continue;
+                }
+            };
+            let reactions = match unseal_reactions(&store.key, &id, reactions.as_deref()) {
+                Ok(r) if !r.is_empty() => Some(seal_reactions(&new_key, &id, &r)?),
+                _ => None,
+            };
+            update.execute(params![content, reactions, id])?;
+        }
+    }
+    set_setting(&tx, KEY_SALT_SETTING, salt)?;
+    tx.commit()?;
+    store.key = new_key;
+    // Overwrite what is left of the old rows. The change itself is done.
+    if let Err(e) = store.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;") {
+        warn!("cannot tidy up after changing the key: {e}");
+    }
+    Ok(())
+}
+
+/// The salt saved by [`change_key`], read without a password. None when the
+/// password was never changed, or there is no readable database.
+pub fn key_salt(path: &Path) -> Option<String> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).ok()?;
+    get_setting(&conn, KEY_SALT_SETTING).ok().flatten()
+}
+
 /// Insert a message (idempotent by id). Returns false if it already existed.
-/// Edits and deletions are stored too, so they can be re-sent and can still be
+/// Changes to a message are stored too, so they can be re-sent and can still be
 /// applied when the message they change arrives later; they never show up in
 /// the history.
 pub fn insert_message(conn: &Connection, db_key: &[u8; 32], m: &NewMessage<'_>) -> AppResult<bool> {
@@ -291,7 +376,8 @@ pub fn insert_message(conn: &Connection, db_key: &[u8; 32], m: &NewMessage<'_>) 
     Ok(true)
 }
 
-/// Apply one edit or deletion. Only the author of a message can change it.
+/// Apply one change. Only the author of a message can edit or delete it; both
+/// people can react and pin.
 fn apply_control(
     conn: &Connection,
     db_key: &[u8; 32],
@@ -310,7 +396,8 @@ fn apply_control(
         }
         Some(Control::Delete { target }) => {
             conn.execute(
-                "UPDATE messages SET content = ?1, deleted = ?2, edited_at = NULL
+                "UPDATE messages SET content = ?1, deleted = ?2, edited_at = NULL,
+                                     reactions = NULL, pinned = 0, starred = 0
                  WHERE id = ?3 AND sender = ?4 AND kind = 0 AND deleted = 0",
                 params![seal(db_key, target, "")?, DELETED_FOR_ALL, target, sender],
             )?;
@@ -321,12 +408,38 @@ fn apply_control(
                 params![target, sender, created_at],
             )?;
         }
-        None => warn!("ignoring a malformed edit or deletion"),
+        Some(Control::React { target, emoji }) => {
+            let stored: Option<Option<Vec<u8>>> = conn
+                .query_row(
+                    "SELECT reactions FROM messages WHERE id = ?1 AND kind = 0 AND deleted = 0",
+                    params![target],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(blob) = stored else { return Ok(()) };
+            let mut reactions = unseal_reactions(db_key, target, blob.as_deref())?;
+            if reactions.get(sender).is_some_and(|(_, at)| *at > created_at) {
+                return Ok(());
+            }
+            reactions.insert(sender.to_string(), (emoji.to_string(), created_at));
+            conn.execute(
+                "UPDATE messages SET reactions = ?1 WHERE id = ?2",
+                params![seal_reactions(db_key, target, &reactions)?, target],
+            )?;
+        }
+        Some(Control::Pin { target, pinned }) => {
+            conn.execute(
+                "UPDATE messages SET pinned = ?1, pin_changed_at = ?2
+                 WHERE id = ?3 AND kind = 0 AND deleted = 0 AND pin_changed_at <= ?2",
+                params![pinned, created_at, target],
+            )?;
+        }
+        None => warn!("ignoring a change this version does not know"),
     }
     Ok(())
 }
 
-/// Apply edits and deletions that arrived before the message itself.
+/// Apply changes that arrived before the message itself.
 fn apply_waiting_controls(conn: &Connection, db_key: &[u8; 32], id: &str) -> AppResult<()> {
     let waiting: Vec<(String, String, Vec<u8>, i64)> = conn
         .prepare(
@@ -346,7 +459,7 @@ fn apply_waiting_controls(conn: &Connection, db_key: &[u8; 32], id: &str) -> App
 pub fn delete_here(conn: &Connection, db_key: &[u8; 32], id: &str) -> AppResult<()> {
     conn.execute(
         "UPDATE messages SET content = ?1, deleted = ?2, edited_at = NULL, needs_send = 0,
-                             read_acked = 1
+                             read_acked = 1, reactions = NULL, pinned = 0, starred = 0
          WHERE id = ?3 AND kind = 0",
         params![seal(db_key, id, "")?, DELETED_HERE, id],
     )?;
@@ -354,7 +467,8 @@ pub fn delete_here(conn: &Connection, db_key: &[u8; 32], id: &str) -> AppResult<
     Ok(())
 }
 
-const DTO_COLUMNS: &str = "id, sender, content, created_at, status, edited_at, deleted";
+const DTO_COLUMNS: &str =
+    "id, sender, content, created_at, status, edited_at, deleted, reactions, pinned, starred";
 
 /// A row as stored; decrypted by [`RawRow::open`].
 struct RawRow {
@@ -365,6 +479,9 @@ struct RawRow {
     status: i64,
     edited_at: Option<i64>,
     deleted: i64,
+    reactions: Option<Vec<u8>>,
+    pinned: bool,
+    starred: bool,
 }
 
 impl RawRow {
@@ -377,27 +494,42 @@ impl RawRow {
             status: row.get(4)?,
             edited_at: row.get(5)?,
             deleted: row.get(6)?,
+            reactions: row.get(7)?,
+            pinned: row.get(8)?,
+            starred: row.get(9)?,
         })
     }
 
     /// A single undecryptable row (e.g. bit rot) must not take down the whole
     /// history, so it is logged and skipped.
     fn open(self, db_key: &[u8; 32], local_username: &str) -> Option<MessageDto> {
-        match unseal(db_key, &self.id, &self.blob) {
-            Ok(content) => Some(MessageDto {
-                direction: if self.sender == local_username { "out" } else { "in" }.to_string(),
-                id: self.id,
-                content,
-                timestamp: self.created_at,
-                status: self.status,
-                edited: self.edited_at.is_some(),
-                deleted: self.deleted == DELETED_FOR_ALL,
-            }),
+        let content = match unseal(db_key, &self.id, &self.blob) {
+            Ok(content) => content,
             Err(e) => {
                 warn!("skipping undecryptable message {}: {e}", self.id);
-                None
+                return None;
             }
-        }
+        };
+        let mut reactions = unseal_reactions(db_key, &self.id, self.reactions.as_deref())
+            .unwrap_or_else(|e| {
+                warn!("skipping unreadable reactions of {}: {e}", self.id);
+                Reactions::new()
+            });
+        reactions.retain(|_, (emoji, _)| !emoji.is_empty());
+        let my_reaction = reactions.remove(local_username).map(|(emoji, _)| emoji);
+        Some(MessageDto {
+            direction: if self.sender == local_username { "out" } else { "in" }.to_string(),
+            id: self.id,
+            content,
+            timestamp: self.created_at,
+            status: self.status,
+            edited: self.edited_at.is_some(),
+            deleted: self.deleted == DELETED_FOR_ALL,
+            my_reaction,
+            peer_reaction: reactions.into_values().next().map(|(emoji, _)| emoji),
+            pinned: self.pinned,
+            starred: self.starred,
+        })
     }
 }
 
@@ -440,6 +572,34 @@ pub fn get_message(
         .query_row(params![id], RawRow::read)
         .optional()?;
     Ok(row.and_then(|r| r.open(db_key, local_username)))
+}
+
+/// Star a message, or take the star away. Nobody else sees it.
+pub fn set_starred(conn: &Connection, id: &str, starred: bool) -> AppResult<()> {
+    conn.execute(
+        "UPDATE messages SET starred = ?1 WHERE id = ?2 AND kind = 0 AND deleted = 0",
+        params![starred, id],
+    )?;
+    Ok(())
+}
+
+/// The pinned messages (the last one pinned first) or the starred ones (the
+/// newest first).
+pub fn list_marked(
+    conn: &Connection,
+    db_key: &[u8; 32],
+    local_username: &str,
+    pinned: bool,
+) -> AppResult<Vec<MessageDto>> {
+    let (column, order) = if pinned { ("pinned", "pin_changed_at") } else { ("starred", "created_at") };
+    let rows: Vec<RawRow> = conn
+        .prepare(&format!(
+            "SELECT {DTO_COLUMNS} FROM messages WHERE kind = 0 AND deleted = 0 AND {column} = 1
+             ORDER BY {order} DESC, id DESC"
+        ))?
+        .query_map([], RawRow::read)?
+        .collect::<Result<_, _>>()?;
+    Ok(rows.into_iter().filter_map(|r| r.open(db_key, local_username)).collect())
 }
 
 /// Search the whole history, newest matches first in the scan, returned oldest
@@ -548,12 +708,21 @@ pub struct BackupMessage {
     pub status: i64,
     pub edited_at: Option<i64>,
     pub deleted: bool,
+    // Not in backups of the first version.
+    #[serde(default)]
+    pub reactions: BTreeMap<String, (String, i64)>,
+    /// When it was pinned; None when it is not.
+    #[serde(default)]
+    pub pinned_at: Option<i64>,
+    #[serde(default)]
+    pub starred: bool,
 }
 
 /// Every visible message, for a backup.
 pub fn export_messages(conn: &Connection, db_key: &[u8; 32]) -> AppResult<Vec<BackupMessage>> {
     let mut stmt = conn.prepare(
-        "SELECT id, sender, recipient, content, created_at, status, edited_at, deleted
+        "SELECT id, sender, recipient, content, created_at, status, edited_at, deleted,
+                CASE WHEN pinned = 1 THEN pin_changed_at END, starred, reactions
          FROM messages WHERE kind = 0 AND deleted <> 2 ORDER BY created_at ASC, id ASC",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -567,13 +736,18 @@ pub fn export_messages(conn: &Connection, db_key: &[u8; 32]) -> AppResult<Vec<Ba
                 status: r.get(5)?,
                 edited_at: r.get(6)?,
                 deleted: r.get::<_, i64>(7)? == DELETED_FOR_ALL,
+                reactions: Reactions::new(),
+                pinned_at: r.get(8)?,
+                starred: r.get(9)?,
             },
             r.get::<_, Vec<u8>>(3)?,
+            r.get::<_, Option<Vec<u8>>>(10)?,
         ))
     })?;
     let mut out = Vec::new();
     for row in rows {
-        let (mut message, blob) = row?;
+        let (mut message, blob, reactions) = row?;
+        message.reactions = unseal_reactions(db_key, &message.id, reactions.as_deref()).unwrap_or_default();
         match unseal(db_key, &message.id, &blob) {
             Ok(content) => {
                 message.content = content;
@@ -601,10 +775,18 @@ pub fn import_messages(
         if !(ours || theirs) || control::is_control(&m.content) || m.id.is_empty() || m.id.len() > 64 {
             return Err(AppError::InvalidInput("this backup belongs to a different chat".into()));
         }
+        let mut reactions = m.reactions.clone();
+        reactions.retain(|who, (emoji, _)| (who == local || who == peer) && control::is_reaction(emoji));
+        let reactions = if reactions.is_empty() || m.deleted {
+            None
+        } else {
+            Some(seal_reactions(db_key, &m.id, &reactions)?)
+        };
         added += tx.execute(
             "INSERT OR IGNORE INTO messages(id, conversation_id, sender, recipient, content,
-                    created_at, status, read_acked, edited_at, deleted, needs_send)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10)",
+                    created_at, status, read_acked, edited_at, deleted, needs_send,
+                    reactions, pinned, pin_changed_at, starred)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 m.id,
                 conversation_id(local, peer),
@@ -616,6 +798,10 @@ pub fn import_messages(
                 m.edited_at,
                 if m.deleted { DELETED_FOR_ALL } else { NOT_DELETED },
                 ours && m.status == STATUS_PENDING && !m.deleted,
+                reactions,
+                m.pinned_at.is_some() && !m.deleted,
+                m.pinned_at.unwrap_or(0),
+                m.starred && !m.deleted,
             ],
         )?;
     }
@@ -634,6 +820,19 @@ pub fn unacked_incoming_ids(conn: &Connection, local_username: &str) -> AppResul
         ids.push(row?);
     }
     Ok(ids)
+}
+
+/// How many incoming messages are unread, and the first of them.
+pub fn first_unread(conn: &Connection, local_username: &str) -> AppResult<Option<(String, i64)>> {
+    Ok(conn
+        .query_row(
+            "SELECT id, COUNT(*) OVER () FROM messages
+             WHERE recipient = ?1 AND read_acked = 0 AND kind = 0 AND deleted <> 2
+             ORDER BY created_at ASC, id ASC LIMIT 1",
+            params![local_username],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
 }
 
 pub fn mark_read_acked(conn: &Connection, ids: &[String]) -> AppResult<()> {
@@ -832,6 +1031,99 @@ mod tests {
         let moved = std::fs::read_dir(&dir).unwrap().flatten()
             .any(|f| f.file_name().to_string_lossy().contains(".corrupt-"));
         assert!(moved);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn get(conn: &Connection, id: &str) -> MessageDto {
+        get_message(conn, &KEY, "alpha", id).unwrap().unwrap()
+    }
+
+    #[test]
+    fn the_newest_reaction_of_each_person_counts() {
+        let (dir, conn) = open_test("react");
+        // A reaction that is here before its message waits for it.
+        add(&conn, "r1", "beta", &control::encode_reaction("m1", "A"), 20);
+        add(&conn, "m1", "alpha", "text", 10);
+        assert_eq!(get(&conn, "m1").peer_reaction.as_deref(), Some("A"));
+        add(&conn, "r2", "alpha", &control::encode_reaction("m1", "B"), 21);
+        add(&conn, "r3", "beta", &control::encode_reaction("m1", ""), 30);
+        add(&conn, "r4", "beta", &control::encode_reaction("m1", "late"), 25);
+        let m = get(&conn, "m1");
+        assert_eq!((m.my_reaction.as_deref(), m.peer_reaction), (Some("B"), None));
+        // Deleting the message takes the reactions with it.
+        add(&conn, "d1", "alpha", &control::encode_delete("m1"), 40);
+        add(&conn, "r5", "beta", &control::encode_reaction("m1", "C"), 50);
+        let m = get(&conn, "m1");
+        assert!(m.deleted && m.my_reaction.is_none() && m.peer_reaction.is_none());
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pins_and_stars_are_listed() {
+        let (dir, conn) = open_test("marks");
+        for (i, id) in ["m1", "m2", "m3"].into_iter().enumerate() {
+            add(&conn, id, "alpha", id, 10 + i as i64);
+        }
+        add(&conn, "p1", "beta", &control::encode_pin("m3", true), 20);
+        add(&conn, "p2", "alpha", &control::encode_pin("m1", true), 21);
+        add(&conn, "p3", "alpha", &control::encode_pin("m2", true), 22);
+        add(&conn, "p4", "beta", &control::encode_pin("m2", false), 23);
+        set_starred(&conn, "m2", true).unwrap();
+        let ids = |pinned| -> Vec<String> {
+            list_marked(&conn, &KEY, "alpha", pinned).unwrap().into_iter().map(|m| m.id).collect()
+        };
+        assert_eq!(ids(true), ["m1", "m3"]);
+        assert_eq!(ids(false), ["m2"]);
+        delete_here(&conn, &KEY, "m1").unwrap();
+        assert_eq!(ids(true), ["m3"]);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_new_key_opens_everything_and_the_old_one_nothing() {
+        let (dir, conn) = open_test("rekey");
+        add(&conn, "m1", "alpha", "text", 10);
+        add(&conn, "r1", "beta", &control::encode_reaction("m1", "A"), 11);
+        let mut store = Store { conn, key: Zeroizing::new(KEY) };
+        change_key(&mut store, Zeroizing::new([7u8; 32]), "new salt").unwrap();
+        let page = list_page(&store.conn, &store.key, "alpha", None, 10).unwrap();
+        assert_eq!(page.messages[0].content, "text");
+        assert_eq!(page.messages[0].peer_reaction.as_deref(), Some("A"));
+        assert!(texts(&store.conn).is_empty());
+        assert_eq!(key_salt(&dir.join("t.db")).as_deref(), Some("new salt"));
+        drop(store);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_backup_keeps_reactions_pins_and_stars() {
+        let (dir, conn) = open_test("backup-from");
+        add(&conn, "m1", "beta", "text", 10);
+        add(&conn, "r1", "alpha", &control::encode_reaction("m1", "A"), 11);
+        add(&conn, "p1", "alpha", &control::encode_pin("m1", true), 12);
+        set_starred(&conn, "m1", true).unwrap();
+        let saved = export_messages(&conn, &KEY).unwrap();
+        let (dir2, mut other) = open_test("backup-to");
+        assert_eq!(import_messages(&mut other, &KEY, "alpha", "beta", &saved).unwrap(), 1);
+        let m = get(&other, "m1");
+        assert!(m.pinned && m.starred && m.my_reaction.as_deref() == Some("A"));
+        drop((conn, other));
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(dir2);
+    }
+
+    #[test]
+    fn the_first_unread_message_is_found() {
+        let (dir, conn) = open_test("unread");
+        assert_eq!(first_unread(&conn, "alpha").unwrap(), None);
+        for (i, id) in ["m1", "m2", "m3"].into_iter().enumerate() {
+            add(&conn, id, "beta", id, 10 + i as i64);
+        }
+        mark_read_acked(&conn, &["m1".into()]).unwrap();
+        assert_eq!(first_unread(&conn, "alpha").unwrap(), Some(("m2".into(), 2)));
         drop(conn);
         let _ = std::fs::remove_dir_all(dir);
     }

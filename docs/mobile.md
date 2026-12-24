@@ -65,7 +65,9 @@ Unlike the desktop (which picks its user at runtime), mobile **bundles** its
 identity at build time. Provisioning copies a user's `config/<user>/*` into
 `mobile/src/config/`, and Metro bundles it into the app. That is why alpha's APK and
 beta's APK are **different builds** - each carries its owner's credentials and
-relay URL. The one-command build produces both automatically.
+relay URL. The one-command build produces both automatically. After a password change
+in the app, the new identity in the phone's database is used instead of the bundled
+one.
 
 ## Crypto parity (the one interop detail)
 
@@ -98,8 +100,8 @@ once every device has it. See [architecture.md](architecture.md).
 Incoming activity shows a **content-free** local notification (a random
 terminal-style line, never a name or text) when you are not in the chat; tapping it
 opens only the terminal. A per-device **Bell / BellOff** toggle mutes them for that
-phone only (stored locally, never synchronized). Light/dark themes match the
-desktop palette and persist locally.
+phone only (stored locally, never synchronized). The themes, accent colours and text
+sizes match the desktop and persist locally.
 
 ## Requirements (summary)
 

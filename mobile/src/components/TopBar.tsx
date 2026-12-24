@@ -1,7 +1,7 @@
 import React from 'react';
 import {Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
-import {Bell, BellOff, Moon, Search, Sun, Terminal as TerminalIcon, Trash2, X} from 'lucide-react-native';
-import type {PeerStatus, PresenceState, Theme} from '@shared/types';
+import {Bell, BellOff, Search, Settings, Star, Terminal as TerminalIcon, X} from 'lucide-react-native';
+import type {PeerStatus, PresenceState} from '@shared/types';
 import type {ThemeColors} from '../theme/theme';
 import {formatLastSeen} from '../lib/format';
 
@@ -9,15 +9,15 @@ interface Props {
   colors: ThemeColors;
   peer: PeerStatus;
   peerName: string;
-  theme: Theme;
+  typing: boolean;
   searchOpen: boolean;
   searchQuery: string;
   notificationsEnabled: boolean;
   onSearchChange: (value: string) => void;
   onToggleSearch: () => void;
   onToggleNotifications: () => void;
-  onToggleTheme: () => void;
-  onDelete: () => void;
+  onStarred: () => void;
+  onSettings: () => void;
   onReturnToTerminal: () => void;
 }
 
@@ -30,15 +30,15 @@ export function TopBar({
   colors,
   peer,
   peerName,
-  theme,
+  typing,
   searchOpen,
   searchQuery,
   notificationsEnabled,
   onSearchChange,
   onToggleSearch,
   onToggleNotifications,
-  onToggleTheme,
-  onDelete,
+  onStarred,
+  onSettings,
   onReturnToTerminal,
 }: Props) {
   const online = peer.connected && peer.state !== 'OFFLINE';
@@ -65,7 +65,7 @@ export function TopBar({
       ) : (
         <>
           <View style={styles.identity}>
-            <Text style={[styles.peerName, {color: colors.fg}]} numberOfLines={1}>
+            <Text style={[styles.peerName, {color: colors.fg, fontFamily: colors.font}]} numberOfLines={1}>
               {peerName}
             </Text>
             <View style={styles.status}>
@@ -75,8 +75,13 @@ export function TopBar({
                   {backgroundColor: online ? colors.accent : colors.fgFaint},
                 ]}
               />
-              <Text style={[styles.statusText, {color: colors.fgDim}]} numberOfLines={1}>
-                {peer.connected ? presenceLabel(peer.state, peer.lastSeen) : 'Connecting…'}
+              <Text
+                style={[
+                  styles.statusText,
+                  {color: typing ? colors.accent : colors.fgDim, fontFamily: colors.font},
+                ]}
+                numberOfLines={1}>
+                {!peer.connected ? 'Connecting…' : typing ? 'typing…' : presenceLabel(peer.state, peer.lastSeen)}
               </Text>
             </View>
           </View>
@@ -85,6 +90,9 @@ export function TopBar({
             <Pressable style={styles.iconBtn} onPress={onToggleSearch} hitSlop={6} accessibilityLabel="Search">
               <Search size={20} color={iconColor} />
             </Pressable>
+            <Pressable style={styles.iconBtn} onPress={onStarred} hitSlop={6} accessibilityLabel="Starred messages">
+              <Star size={20} color={iconColor} />
+            </Pressable>
             <Pressable
               style={styles.iconBtn}
               onPress={onToggleNotifications}
@@ -92,11 +100,8 @@ export function TopBar({
               accessibilityLabel={notificationsEnabled ? 'Disable notifications' : 'Enable notifications'}>
               {notificationsEnabled ? <Bell size={20} color={iconColor} /> : <BellOff size={20} color={iconColor} />}
             </Pressable>
-            <Pressable style={styles.iconBtn} onPress={onToggleTheme} hitSlop={6} accessibilityLabel="Toggle theme">
-              {theme === 'dark' ? <Sun size={20} color={iconColor} /> : <Moon size={20} color={iconColor} />}
-            </Pressable>
-            <Pressable style={styles.iconBtn} onPress={onDelete} hitSlop={6} accessibilityLabel="Delete chat">
-              <Trash2 size={20} color={iconColor} />
+            <Pressable style={styles.iconBtn} onPress={onSettings} hitSlop={6} accessibilityLabel="Settings">
+              <Settings size={20} color={iconColor} />
             </Pressable>
             <Pressable
               style={styles.iconBtn}

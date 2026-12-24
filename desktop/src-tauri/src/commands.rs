@@ -4,6 +4,7 @@
 //! failures as user-safe strings via `AppError`. CPU-heavy Argon2id work
 //! runs on the blocking pool so the UI thread never stalls.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,15 +14,17 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 use tracing::{info, warn};
 
-use terminalchat_proto::{ClientFrame, PresenceState, MAX_HEADER_CHARS, MAX_MESSAGE_CHARS};
+use terminalchat_proto::{ClientFrame, PresenceState, MAX_HEADER_CHARS, MAX_MESSAGE_CHARS, TYPING_ID};
 
+use crate::account;
+use crate::attempts;
 use crate::backup;
 use crate::config::{self, LoadedConfig};
 use crate::control;
 use crate::crypto;
-use crate::db::{self, MessageDto, MessagePage, NewMessage};
+use crate::db::{self, MessageDto, MessagePage, NewMessage, Store};
 use crate::error::{AppError, AppResult};
-use crate::settings;
+use crate::settings::{self, PanicKey};
 use crate::setup::{self, NewAccounts};
 use crate::shortcut;
 use crate::state::{AppState, Session};
@@ -32,7 +35,7 @@ use crate::ws_client;
 const AUTH_FAILURE_DELAY: Duration = Duration::from_millis(750);
 
 /// Settings keys the frontend is allowed to touch.
-const ALLOWED_SETTINGS: &[&str] = &["theme", "auto_lock_minutes"];
+const ALLOWED_SETTINGS: &[&str] = &["theme", "accent", "text_size", "auto_lock_minutes"];
 
 /// Largest page of history the UI can ask for.
 const MAX_PAGE: usize = 500;
@@ -65,6 +68,11 @@ pub struct LoginResult {
     pub username: String,
     pub peer_username: String,
     pub theme: Option<String>,
+    pub accent: Option<String>,
+    pub text_size: Option<String>,
+    /// The first message that came in since the chat was last open.
+    pub first_unread_id: Option<String>,
+    pub unread_count: i64,
     pub peer_presence: String,
     pub connected: bool,
 }
@@ -83,6 +91,7 @@ pub struct PeerStatus {
 pub struct DeviceOptions {
     pub close_to_tray: bool,
     pub start_with_system: bool,
+    pub panic_key: PanicKey,
 }
 
 #[tauri::command]
@@ -101,112 +110,127 @@ pub fn get_bootstrap(app: AppHandle, state: State<'_, AppState>) -> Bootstrap {
     }
 }
 
+/// Check the login password, for the login and before something sensitive.
+/// Wrong passwords cost time, more and more of it.
+async fn check_password(app: &AppHandle, state: &AppState, password: &str) -> AppResult<()> {
+    let _one_at_a_time = state.checking_password.lock().await;
+    attempts::check(app)?;
+    let hash = state.loaded_config()?.config.local_password_hash().to_string();
+    let password = password.to_string();
+    let verified = run_blocking(move || Ok(crypto::verify_password(&hash, &password))).await?;
+    if !verified {
+        attempts::failed(app);
+        tokio::time::sleep(AUTH_FAILURE_DELAY).await;
+        return Err(AppError::AuthFailed);
+    }
+    attempts::succeeded(app);
+    Ok(())
+}
+
+/// Seconds until the next password can be tried.
+#[tauri::command]
+pub fn login_wait(app: AppHandle) -> i64 {
+    attempts::wait(&app)
+}
+
+/// Every install belongs to one person, so only the password is asked for.
 #[tauri::command]
 pub async fn login(
     app: AppHandle,
     state: State<'_, AppState>,
-    username: String,
     password: String,
 ) -> AppResult<LoginResult> {
-    let loaded = state.loaded_config()?;
-    let username = username.trim().to_string();
-
-    // Constant-shape verification: always run the Argon2id verify against
-    // the local user's hash, so wrong usernames cost the same time as wrong
-    // passwords and neither is distinguishable in the reply.
-    let local_entry = loaded.config.local_user().clone();
-    let peer_entry = loaded.config.peer_user().clone();
-    let identity = loaded.identity.clone();
-    let username_ok = username == local_entry.username;
-    let password_for_check = password.clone();
-    let local_hash = loaded.config.local_password_hash().to_string();
-
-    let verified = tauri::async_runtime::spawn_blocking(move || {
-        crypto::verify_password(&local_hash, &password_for_check)
-    })
-    .await
-    .map_err(|e| AppError::Internal(e.to_string()))?;
-
-    if !(username_ok && verified) {
-        tokio::time::sleep(AUTH_FAILURE_DELAY).await;
-        return Err(AppError::AuthFailed);
-    }
+    check_password(&app, &state, &password).await?;
 
     // Already authenticated (returning from terminal to chat): the password
-    // re-check above is the gate; reuse the live session.
+    // check above is the gate; reuse the live session.
     if let Ok(session) = state.current_session() {
-        return Ok(login_result(&state, &session));
+        return login_result(&state, &session);
     }
 
     // First login this run: unlock identity, derive keys, open the store.
-    let peer_pub = peer_entry.x25519_public.clone();
-    let local_name = local_entry.username.clone();
-    let peer_name = peer_entry.username.clone();
-    let keys = tauri::async_runtime::spawn_blocking(move || -> AppResult<_> {
+    let loaded = state.loaded_config()?;
+    let config = loaded.config;
+    let identity = loaded.identity;
+    let (local, peer) = (config.local_user().clone(), config.peer_user().clone());
+    let db_path = account::db_path(&app, &local.username)?;
+    let session = run_blocking(move || {
         let secret = crypto::decrypt_identity(&identity, &password)?;
-        let conv_key = crypto::conversation_key(&secret, &peer_pub, &local_name, &peer_name)?;
-        let db_salt = crypto::b64_decode(&identity.db_salt).map_err(|_| AppError::AuthFailed)?;
-        let db_key = crypto::derive_key32(&password, &db_salt)?;
+        let conv_key =
+            crypto::conversation_key(&secret, &peer.x25519_public, &local.username, &peer.username)?;
         drop(secret); // private key is only needed for the ECDH above
-        Ok((conv_key, db_key))
+        let db_salt = crypto::b64_decode(&identity.db_salt).map_err(|_| AppError::AuthFailed)?;
+        let key = crypto::derive_key32(&password, &db_salt)?;
+        let conn = db::open(
+            &db_path,
+            &local.username,
+            &peer.username,
+            &local.x25519_public,
+            &peer.x25519_public,
+        )?;
+        Ok(Arc::new(Session {
+            username: local.username,
+            peer_username: peer.username,
+            db: std::sync::Mutex::new(Store { conn, key }),
+            conv_key,
+            opened: AtomicBool::new(false),
+        }))
     })
-    .await
-    .map_err(|e| AppError::Internal(e.to_string()))?;
-
-    let (conv_key, db_key) = match keys {
-        Ok(k) => k,
-        Err(e) => {
-            tokio::time::sleep(AUTH_FAILURE_DELAY).await;
-            return Err(e);
-        }
-    };
-
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::Internal(format!("cannot resolve data directory: {e}")))?;
-    let db_path = data_dir.join(format!("{}.db", loaded.config.local_username));
-    let conn = db::open(
-        &db_path,
-        &loaded.config.local_username,
-        &loaded.config.peer_user().username,
-        &loaded.config.local_user().x25519_public,
-        &loaded.config.peer_user().x25519_public,
-    )?;
-
-    let session = Arc::new(Session {
-        username: loaded.config.local_username.clone(),
-        peer_username: loaded.config.peer_user().username.clone(),
-        db: std::sync::Mutex::new(conn),
-        db_key,
-        conv_key,
-    });
+    .await?;
     *state.session.lock().expect("state lock") = Some(Arc::clone(&session));
     info!("session established for {}", session.username);
-
-    // Tell the relay we can now decrypt + store, and send what is waiting. When
-    // still offline, the relay client does the same once it connects.
-    ws_client::go_ready(&app);
-
-    Ok(login_result(&state, &session))
+    login_result(&state, &session)
 }
 
-fn login_result(state: &AppState, session: &Session) -> LoginResult {
-    let theme = {
-        let conn = session.db.lock().expect("db lock");
-        db::get_setting(&conn, "theme").ok().flatten()
-    };
-    let connected = state
-        .ws_handle()
-        .map(|ws| ws.connected.load(std::sync::atomic::Ordering::SeqCst))
-        .unwrap_or(false);
-    LoginResult {
+/// The chat is on screen and listens for messages. The first time after the app
+/// started, tell the relay we can now decrypt + store, and send what is waiting.
+/// When still offline, the relay client does the same once it connects.
+#[tauri::command]
+pub fn chat_opened(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    if !state.current_session()?.opened.swap(true, Ordering::SeqCst) {
+        ws_client::go_ready(&app);
+    }
+    Ok(())
+}
+
+fn login_result(state: &AppState, session: &Session) -> AppResult<LoginResult> {
+    let store = session.db.lock().expect("db lock");
+    let setting = |key: &str| db::get_setting(&store.conn, key);
+    let (first_unread_id, unread_count) =
+        db::first_unread(&store.conn, &session.username)?.map_or((None, 0), |(id, n)| (Some(id), n));
+    Ok(LoginResult {
         username: session.username.clone(),
         peer_username: session.peer_username.clone(),
-        theme,
+        theme: setting("theme")?,
+        accent: setting("accent")?,
+        text_size: setting("text_size")?,
+        first_unread_id,
+        unread_count,
         peer_presence: state.peer_presence().as_str().to_string(),
-        connected,
-    }
+        connected: state.ws_handle().is_some_and(|ws| ws.is_connected()),
+    })
+}
+
+/// Change the password of this computer.
+#[tauri::command]
+pub async fn change_password(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    current: String,
+    new: String,
+) -> AppResult<()> {
+    let session = state.current_session()?;
+    check_password(&app, &state, &current).await?;
+    let loaded = state.loaded_config()?;
+    let handle = app.clone();
+    let changed = run_blocking(move || {
+        let mut store = session.db.lock().expect("db lock");
+        account::change(&handle, &loaded, &mut store, &current, &new)
+    })
+    .await?;
+    *state.loaded.lock().expect("state lock") = Some(Ok(changed));
+    info!("the password was changed");
+    Ok(())
 }
 
 /// One page of history: the newest messages, or the ones before a message that
@@ -219,19 +243,19 @@ pub fn list_messages(
     limit: usize,
 ) -> AppResult<MessagePage> {
     let session = state.current_session()?;
-    let conn = session.db.lock().expect("db lock");
+    let store = session.db.lock().expect("db lock");
     let before = before_timestamp.zip(before_id.as_deref());
-    db::list_page(&conn, &session.db_key, &session.username, before, limit.clamp(1, MAX_PAGE))
+    db::list_page(&store.conn, &store.key, &session.username, before, limit.clamp(1, MAX_PAGE))
 }
 
 /// Look up single messages, for quotes of messages that are not loaded yet.
 #[tauri::command]
 pub fn get_messages(state: State<'_, AppState>, ids: Vec<String>) -> AppResult<Vec<MessageDto>> {
     let session = state.current_session()?;
-    let conn = session.db.lock().expect("db lock");
+    let store = session.db.lock().expect("db lock");
     let mut found = Vec::new();
     for id in ids.iter().take(MAX_PAGE) {
-        found.extend(db::get_message(&conn, &session.db_key, &session.username, id)?);
+        found.extend(db::get_message(&store.conn, &store.key, &session.username, id)?);
     }
     Ok(found)
 }
@@ -241,8 +265,8 @@ pub fn get_messages(state: State<'_, AppState>, ids: Vec<String>) -> AppResult<V
 pub async fn search_messages(state: State<'_, AppState>, query: String) -> AppResult<Vec<MessageDto>> {
     let session = state.current_session()?;
     run_blocking(move || {
-        let conn = session.db.lock().expect("db lock");
-        db::search(&conn, &session.db_key, &session.username, &query, MAX_SEARCH_RESULTS)
+        let store = session.db.lock().expect("db lock");
+        db::search(&store.conn, &store.key, &session.username, &query, MAX_SEARCH_RESULTS)
     })
     .await
 }
@@ -266,16 +290,16 @@ fn checked_content(content: &str) -> AppResult<String> {
     Ok(content.to_string())
 }
 
-/// Store an outgoing message (or edit / deletion) and hand it to the relay.
+/// Store an outgoing message (or a change to one) and hand it to the relay.
 /// Storing comes first, so it survives a crash or a lost connection.
 fn store_and_send(state: &AppState, session: &Session, content: &str) -> AppResult<String> {
     let id = uuid::Uuid::new_v4().to_string();
     let created_at = now_ms();
     {
-        let conn = session.db.lock().expect("db lock");
+        let store = session.db.lock().expect("db lock");
         db::insert_message(
-            &conn,
-            &session.db_key,
+            &store.conn,
+            &store.key,
             &NewMessage {
                 id: &id,
                 sender: &session.username,
@@ -294,9 +318,9 @@ fn store_and_send(state: &AppState, session: &Session, content: &str) -> AppResu
     Ok(id)
 }
 
-fn own_message(session: &Session, id: &str) -> AppResult<MessageDto> {
-    let conn = session.db.lock().expect("db lock");
-    db::get_message(&conn, &session.db_key, &session.username, id)?
+fn stored_message(session: &Session, id: &str) -> AppResult<MessageDto> {
+    let store = session.db.lock().expect("db lock");
+    db::get_message(&store.conn, &store.key, &session.username, id)?
         .ok_or_else(|| AppError::InvalidInput("The message is no longer here.".into()))
 }
 
@@ -305,7 +329,7 @@ pub fn send_message(state: State<'_, AppState>, content: String) -> AppResult<Me
     let session = state.current_session()?;
     let content = checked_content(&content)?;
     let id = store_and_send(&state, &session, &content)?;
-    own_message(&session, &id)
+    stored_message(&session, &id)
 }
 
 /// Change the text of one of your own messages, for both people.
@@ -313,14 +337,14 @@ pub fn send_message(state: State<'_, AppState>, content: String) -> AppResult<Me
 pub fn edit_message(state: State<'_, AppState>, id: String, content: String) -> AppResult<MessageDto> {
     let session = state.current_session()?;
     let content = checked_content(&content)?;
-    let current = own_message(&session, &id)?;
+    let current = stored_message(&session, &id)?;
     if current.direction != "out" || current.deleted {
         return Err(AppError::InvalidInput("Only your own messages can be edited.".into()));
     }
     if current.content != content {
         store_and_send(&state, &session, &control::encode_edit(&id, &content))?;
     }
-    own_message(&session, &id)
+    stored_message(&session, &id)
 }
 
 /// Delete one message: for both people (own messages only), or just here.
@@ -333,15 +357,75 @@ pub fn delete_message(
 ) -> AppResult<Option<MessageDto>> {
     let session = state.current_session()?;
     if !for_everyone {
-        let conn = session.db.lock().expect("db lock");
-        db::delete_here(&conn, &session.db_key, &id)?;
+        let store = session.db.lock().expect("db lock");
+        db::delete_here(&store.conn, &store.key, &id)?;
         return Ok(None);
     }
-    if own_message(&session, &id)?.direction != "out" {
+    if stored_message(&session, &id)?.direction != "out" {
         return Err(AppError::InvalidInput("Only your own messages can be deleted for everyone.".into()));
     }
     store_and_send(&state, &session, &control::encode_delete(&id))?;
-    own_message(&session, &id).map(Some)
+    stored_message(&session, &id).map(Some)
+}
+
+/// React to a message, or take the reaction back with an empty one.
+#[tauri::command]
+pub fn set_reaction(state: State<'_, AppState>, id: String, emoji: String) -> AppResult<MessageDto> {
+    let session = state.current_session()?;
+    if !control::is_reaction(&emoji) {
+        return Err(AppError::InvalidInput("This reaction cannot be sent.".into()));
+    }
+    let current = stored_message(&session, &id)?;
+    if !current.deleted && current.my_reaction.unwrap_or_default() != emoji {
+        store_and_send(&state, &session, &control::encode_reaction(&id, &emoji))?;
+    }
+    stored_message(&session, &id)
+}
+
+/// Pin a message for both people, or unpin it.
+#[tauri::command]
+pub fn set_pinned(state: State<'_, AppState>, id: String, pinned: bool) -> AppResult<MessageDto> {
+    let session = state.current_session()?;
+    let current = stored_message(&session, &id)?;
+    if !current.deleted && current.pinned != pinned {
+        store_and_send(&state, &session, &control::encode_pin(&id, pinned))?;
+    }
+    stored_message(&session, &id)
+}
+
+/// Star a message on this computer only.
+#[tauri::command]
+pub fn set_starred(state: State<'_, AppState>, id: String, starred: bool) -> AppResult<MessageDto> {
+    let session = state.current_session()?;
+    {
+        let store = session.db.lock().expect("db lock");
+        db::set_starred(&store.conn, &id, starred)?;
+    }
+    stored_message(&session, &id)
+}
+
+/// Every pinned or every starred message.
+#[tauri::command]
+pub fn list_marked(state: State<'_, AppState>, pinned: bool) -> AppResult<Vec<MessageDto>> {
+    let session = state.current_session()?;
+    let store = session.db.lock().expect("db lock");
+    db::list_marked(&store.conn, &store.key, &session.username, pinned)
+}
+
+/// Let the other person see that you are typing. Only sent while they have the
+/// chat open, so it costs next to nothing.
+#[tauri::command]
+pub fn send_typing(state: State<'_, AppState>) -> AppResult<()> {
+    let session = state.current_session()?;
+    if state.peer_presence() == PresenceState::ChatActive {
+        if let Some(ws) = state.ws_handle().filter(|ws| ws.is_connected()) {
+            ws.send(ClientFrame::ReadAck {
+                to: session.peer_username.clone(),
+                ids: vec![TYPING_ID.into()],
+            });
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -357,6 +441,11 @@ pub fn set_presence(app: AppHandle, state: State<'_, AppState>, presence: String
     if let Some(ws) = state.ws_handle() {
         ws.send(ClientFrame::Presence { state: parsed });
     }
+    shortcut::watch_panic_key(
+        &app,
+        state.device_settings().panic_key,
+        parsed == PresenceState::ChatActive,
+    );
     // Opening the chat reads what arrived meanwhile.
     ws_client::send_read_receipts(&app);
     Ok(())
@@ -376,18 +465,6 @@ pub fn get_peer_status(app: AppHandle, state: State<'_, AppState>) -> PeerStatus
     }
 }
 
-/// Ask for the login password again before something sensitive.
-async fn confirm_password(state: &State<'_, AppState>, password: &str) -> AppResult<()> {
-    let hash = state.loaded_config()?.config.local_password_hash().to_string();
-    let password = password.to_string();
-    let verified = run_blocking(move || Ok(crypto::verify_password(&hash, &password))).await?;
-    if !verified {
-        tokio::time::sleep(AUTH_FAILURE_DELAY).await;
-        return Err(AppError::AuthFailed);
-    }
-    Ok(())
-}
-
 /// Run slow work off the UI thread.
 async fn run_blocking<T: Send + 'static>(
     work: impl FnOnce() -> AppResult<T> + Send + 'static,
@@ -400,12 +477,16 @@ async fn run_blocking<T: Send + 'static>(
 /// Delete the local conversation history. Requires password re-confirmation.
 /// Never touches the peer's history.
 #[tauri::command]
-pub async fn delete_chat(state: State<'_, AppState>, password: String) -> AppResult<()> {
+pub async fn delete_chat(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    password: String,
+) -> AppResult<()> {
     let session = state.current_session()?;
-    confirm_password(&state, &password).await?;
+    check_password(&app, &state, &password).await?;
 
-    let conn = session.db.lock().expect("db lock");
-    db::delete_all_messages(&conn)?;
+    let store = session.db.lock().expect("db lock");
+    db::delete_all_messages(&store.conn)?;
     info!("local conversation history deleted");
     Ok(())
 }
@@ -416,8 +497,8 @@ pub fn get_setting(state: State<'_, AppState>, key: String) -> AppResult<Option<
         return Err(AppError::InvalidInput(format!("unknown setting {key:?}")));
     }
     let session = state.current_session()?;
-    let conn = session.db.lock().expect("db lock");
-    db::get_setting(&conn, &key)
+    let store = session.db.lock().expect("db lock");
+    db::get_setting(&store.conn, &key)
 }
 
 /// Whether desktop notifications are enabled on THIS device. Device-local,
@@ -448,7 +529,21 @@ pub fn get_device_options(app: AppHandle, state: State<'_, AppState>) -> DeviceO
     DeviceOptions {
         close_to_tray: state.device_settings().close_to_tray,
         start_with_system: app.autolaunch().is_enabled().unwrap_or(false),
+        panic_key: state.device_settings().panic_key,
     }
+}
+
+#[tauri::command]
+pub fn set_panic_key(app: AppHandle, state: State<'_, AppState>, key: PanicKey) {
+    update_settings(&app, |s| s.panic_key = key);
+    let chat_open = state.local_presence() == PresenceState::ChatActive;
+    shortcut::watch_panic_key(&app, key, chat_open);
+}
+
+/// The panic key was pressed in the window, because another program owns it.
+#[tauri::command]
+pub fn panic_hide(app: AppHandle) {
+    window::panic_hide(&app);
 }
 
 #[tauri::command]
@@ -475,8 +570,8 @@ pub fn set_setting(state: State<'_, AppState>, key: String, value: String) -> Ap
         return Err(AppError::InvalidInput("setting value too long".into()));
     }
     let session = state.current_session()?;
-    let conn = session.db.lock().expect("db lock");
-    db::set_setting(&conn, &key, &value)
+    let store = session.db.lock().expect("db lock");
+    db::set_setting(&store.conn, &key, &value)
 }
 
 /// Open a web link in the default browser. Only http(s) is accepted.
@@ -516,12 +611,12 @@ pub async fn export_backup(
     password: String,
 ) -> AppResult<String> {
     let session = state.current_session()?;
-    confirm_password(&state, &password).await?;
+    check_password(&app, &state, &password).await?;
     let dir = setup::save_dir(&app)?;
     let path = run_blocking(move || {
         let messages = {
-            let conn = session.db.lock().expect("db lock");
-            db::export_messages(&conn, &session.db_key)?
+            let store = session.db.lock().expect("db lock");
+            db::export_messages(&store.conn, &store.key)?
         };
         let path = dir.join(format!("backup-{}.json", db::file_stamp()?));
         std::fs::write(&path, backup::seal(&password, &messages)?)?;
@@ -541,10 +636,10 @@ pub async fn import_backup(
     let session = state.current_session()?;
     run_blocking(move || {
         let messages = backup::open(&password, &content)?;
-        let mut conn = session.db.lock().expect("db lock");
+        let store = &mut *session.db.lock().expect("db lock");
         db::import_messages(
-            &mut conn,
-            &session.db_key,
+            &mut store.conn,
+            &store.key,
             &session.username,
             &session.peer_username,
             &messages,

@@ -122,6 +122,10 @@ control-character delimiters that never appear in typed text (see
 any other; the UI parses the reference back out to draw the quoted preview. The
 original is never duplicated.
 
+Edits, deletions, reactions and pins travel the same way: as a message whose content
+is an instruction. "Typing" is a `ReadAck` with a reserved id, sent only while the
+other person has the chat open, and never stored.
+
 ### The wire protocol
 
 Client → relay frames include `Hello` (authenticate: version, username, relay
@@ -207,7 +211,7 @@ relay token, which is separate from the login password. That is why you can see
 - **Encrypted database.** Every message is sealed with a database key (derived
   from your password) before it is written to disk, so even the local file is
   unreadable without your password. Each device keeps its own database.
-- **Small UI state** (theme, recent emoji, the per-device notification toggle)
+- **Small UI state** (look, recent emoji, the per-device notification toggle)
   lives outside the database in plain, non-secret storage - no passwords, message
   text, or keys are ever kept there. The notification toggle deliberately lives
   outside the encrypted DB so it can be honored before login, where notifications

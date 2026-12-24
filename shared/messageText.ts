@@ -45,30 +45,48 @@ export function parseMessageContent(content: string): ParsedContent {
 }
 
 // ---------------------------------------------------------------------------
-// Edits and deletions
+// Changes to a message
 //
 // They travel as normal encrypted messages whose content is an instruction, so
 // the relay needs no change and cannot tell them apart from text:
 //
 //     <GS> E <US> targetId <US> new content     (edit)
-//     <GS> D <US> targetId                      (delete)
+//     <GS> D <US> targetId                      (delete for everyone)
+//     <GS> R <US> targetId <US> emoji           (react; no emoji takes it back)
+//     <GS> P <US> targetId <US> 1 or 0          (pin or unpin)
 //
 // GROUP SEPARATOR (U+001D) never starts a typed message. The desktop backend
 // has the same format in desktop/src-tauri/src/control.rs.
 const CONTROL_START = String.fromCharCode(0x1d);
 
-export interface MessageChange {
-  targetId: string;
-  /** The new content (it may carry a reply header), or null for a deletion. */
-  content: string | null;
-}
+export type MessageChange =
+  /** `content` may carry a reply header. */
+  | { kind: "edit"; targetId: string; content: string }
+  | { kind: "delete"; targetId: string }
+  | { kind: "react"; targetId: string; emoji: string }
+  | { kind: "pin"; targetId: string; pinned: boolean };
+
+const encodeChange = (...parts: string[]) => CONTROL_START + parts.join(REPLY_SEP);
 
 export function encodeEdit(targetId: string, content: string): string {
-  return `${CONTROL_START}E${REPLY_SEP}${targetId}${REPLY_SEP}${content}`;
+  return encodeChange("E", targetId, content);
 }
 
 export function encodeDelete(targetId: string): string {
-  return `${CONTROL_START}D${REPLY_SEP}${targetId}`;
+  return encodeChange("D", targetId);
+}
+
+export function encodeReaction(targetId: string, emoji: string): string {
+  return encodeChange("R", targetId, emoji);
+}
+
+export function encodePin(targetId: string, pinned: boolean): string {
+  return encodeChange("P", targetId, pinned ? "1" : "0");
+}
+
+/** Anything short without spaces, since the set of emoji keeps growing. */
+export function isReaction(emoji: string): boolean {
+  return emoji.length <= 32 && !/[\s\u0000-\u001f\u007f-\u009f]/.test(emoji);
 }
 
 /** True for any instruction, including kinds this version does not know. */
@@ -76,20 +94,28 @@ export function isControl(content: string): boolean {
   return content.startsWith(CONTROL_START);
 }
 
-/** Read an edit or deletion, or null when the content is something else. */
+/** Read a change, or null when the content is something else. */
 export function parseChange(content: string): MessageChange | null {
   if (!isControl(content)) return null;
-  const kind = content.slice(1, 3);
-  const rest = content.slice(3);
-  if (kind === `D${REPLY_SEP}`) return rest ? { targetId: rest, content: null } : null;
-  if (kind !== `E${REPLY_SEP}`) return null;
-  const sep = rest.indexOf(REPLY_SEP);
-  return sep > 0 ? { targetId: rest.slice(0, sep), content: rest.slice(sep + 1) } : null;
+  const [kind, targetId, ...rest] = content.slice(1).split(REPLY_SEP);
+  if (!targetId) return null;
+  const value = rest.length ? rest.join(REPLY_SEP) : null;
+  if (kind === "D" && value === null) return { kind: "delete", targetId };
+  if (value === null) return null;
+  if (kind === "E" && !isControl(value)) return { kind: "edit", targetId, content: value };
+  if (kind === "R" && isReaction(value)) return { kind: "react", targetId, emoji: value };
+  if (kind === "P" && (value === "1" || value === "0")) {
+    return { kind: "pin", targetId, pinned: value === "1" };
+  }
+  return null;
 }
 
-/** A short, single-line preview of a message body for reply quotes. */
+/** A short, single-line preview of a message body, without formatting marks. */
 export function replyPreview(body: string, max = 90): string {
-  const collapsed = body.replace(/\s+/g, " ").trim();
+  const text = parseFormatting(body)
+    .map((span) => span.text)
+    .join("");
+  const collapsed = text.replace(/\s+/g, " ").trim();
   if (collapsed.length <= max) return collapsed;
   return collapsed.slice(0, max).trimEnd() + "…";
 }
@@ -141,6 +167,103 @@ export function tokenizeLinks(text: string): TextToken[] {
     tokens.push({ type: "text", value: text.slice(lastIndex) });
   }
   return tokens;
+}
+
+// ---------------------------------------------------------------------------
+// Formatting
+//
+//     *bold*   _italic_   `code`   ```code block```
+//
+// The marks are part of the text, so an older app simply shows them. They only
+// count around words: "2 * 3 * 4" and "snake_case_name" stay as they are.
+
+export interface TextSpan {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+  /** Code on lines of its own. */
+  block?: boolean;
+  /** Address of a link. */
+  href?: string;
+}
+
+interface Style {
+  bold?: boolean;
+  italic?: boolean;
+}
+
+const MARKS: Record<string, keyof Style> = { "*": "bold", _: "italic" };
+const isSpace = (c: string | undefined) => c === undefined || /\s/.test(c);
+const canPrecedeMark = (c: string | undefined) => c === undefined || /[\s([{"'~-]/.test(c);
+const canFollowMark = (c: string | undefined) => c === undefined || /[\s)\]}"'~.,;:!?-]/.test(c);
+
+/** Where the mark opened at `start` is closed, or -1. */
+function closingMark(text: string, start: number, mark: string): number {
+  for (let i = start + mark.length; i < text.length && text[i] !== "\n"; i++) {
+    if (
+      text.startsWith(mark, i) &&
+      i > start + mark.length &&
+      !isSpace(text[i - 1]) &&
+      canFollowMark(text[i + mark.length])
+    ) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function addText(text: string, style: Style, out: TextSpan[]): void {
+  for (const token of tokenizeLinks(text)) {
+    out.push(token.href ? { ...style, text: token.value, href: token.href } : { ...style, text: token.value });
+  }
+}
+
+function addStyled(text: string, style: Style, out: TextSpan[]): void {
+  let plainFrom = 0;
+  for (let i = 0; i < text.length; i++) {
+    const name = MARKS[text[i]];
+    if (!name || style[name] || !canPrecedeMark(text[i - 1])) continue;
+    // Many people write **bold** out of habit.
+    const mark = text.startsWith("**", i) ? "**" : text[i];
+    const inside = text[i + mark.length];
+    if (isSpace(inside) || inside === text[i]) continue;
+    const end = closingMark(text, i, mark);
+    if (end === -1) continue;
+    addText(text.slice(plainFrom, i), style, out);
+    addStyled(text.slice(i + mark.length, end), { ...style, [name]: true }, out);
+    i = end + mark.length - 1;
+    plainFrom = i + 1;
+  }
+  addText(text.slice(plainFrom), style, out);
+}
+
+const CODE_RE = /```([\s\S]+?)```|`([^`\n]+)`/g;
+
+/** Split a message body into runs of text that look the same. */
+export function parseFormatting(body: string): TextSpan[] {
+  const out: TextSpan[] = [];
+  let last = 0;
+  let match: RegExpExecArray | null;
+  CODE_RE.lastIndex = 0;
+  while ((match = CODE_RE.exec(body)) !== null) {
+    const block = match[1] as string | undefined;
+    if (block !== undefined && !block.trim()) continue;
+    const start = match.index;
+    // A block stands on its own lines, so the line breaks around it are not
+    // needed on top of that.
+    const before = body.slice(last, start);
+    addStyled(block === undefined ? before : before.replace(/\n$/, ""), {}, out);
+    last = start + match[0].length;
+    if (block === undefined) {
+      out.push({ text: match[2], code: true });
+    } else {
+      out.push({ text: block.replace(/^\n+|\s+$/g, ""), code: true, block: true });
+      if (body[last] === "\n") last++;
+    }
+  }
+  addStyled(body.slice(last), {}, out);
+  return out;
 }
 
 // Emoji detection must run on both Chromium (desktop webview) and Hermes

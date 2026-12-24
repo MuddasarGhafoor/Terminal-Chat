@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tracing::{info, warn};
 
 use terminalchat_proto::{
-    to_json, ClientFrame, Envelope, PresenceState, ServerFrame, PROTOCOL_VERSION,
+    to_json, ClientFrame, Envelope, PresenceState, ServerFrame, PROTOCOL_VERSION, TYPING_ID,
 };
 
 use crate::config::LoadedConfig;
@@ -35,10 +35,11 @@ use crate::state::{AppState, Session, WsHandle};
 
 pub const EVT_CONNECTION: &str = "tc:connection";
 pub const EVT_MESSAGE: &str = "tc:message";
-/// A stored message was edited or deleted.
+/// A stored message was changed: edited, deleted, reacted to or pinned.
 pub const EVT_UPDATED: &str = "tc:updated";
 pub const EVT_STATUS: &str = "tc:status";
 pub const EVT_PEER_PRESENCE: &str = "tc:peer-presence";
+pub const EVT_TYPING: &str = "tc:typing";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -251,8 +252,8 @@ fn handle_server_frame(app: &AppHandle, frame: ServerFrame) -> Option<String> {
 
         ServerFrame::Receipt { id } => {
             if let Ok(session) = app.state::<AppState>().current_session() {
-                let conn = session.db.lock().expect("db lock");
-                if let Err(e) = db::mark_sent(&conn, &id) {
+                let store = session.db.lock().expect("db lock");
+                if let Err(e) = db::mark_sent(&store.conn, &id) {
                     warn!("cannot mark message as sent: {e}");
                 }
             }
@@ -261,6 +262,10 @@ fn handle_server_frame(app: &AppHandle, frame: ServerFrame) -> Option<String> {
         }
         ServerFrame::Delivered { ids } => {
             apply_status_upgrade(app, ids, db::STATUS_DELIVERED);
+            None
+        }
+        ServerFrame::Read { ids, .. } if ids == [TYPING_ID] => {
+            let _ = app.emit(EVT_TYPING, ());
             None
         }
         ServerFrame::Read { ids, .. } => {
@@ -309,8 +314,8 @@ fn apply_status_upgrade(app: &AppHandle, ids: Vec<String>, status: i64) {
     let state = app.state::<AppState>();
     let Ok(session) = state.current_session() else { return };
     let changed = {
-        let conn = session.db.lock().expect("db lock");
-        match db::upgrade_status(&conn, &ids, status) {
+        let store = session.db.lock().expect("db lock");
+        match db::upgrade_status(&store.conn, &ids, status) {
             Ok(changed) => changed,
             Err(e) => {
                 warn!("status upgrade failed: {e}");
@@ -375,7 +380,7 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
         }
     };
 
-    // Edits and deletions are not something to read: they count as read as soon
+    // Changes to a message are not something to read: they count as read as soon
     // as they are stored, which also tells the sender they have arrived.
     let is_control = control::is_control(&content);
     let read_now = !is_echo && (is_control || state.is_reading());
@@ -385,10 +390,10 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
     let status = if is_echo { db::STATUS_SENT } else { db::STATUS_PENDING };
 
     let stored = (|| {
-        let conn = session.db.lock().expect("db lock");
+        let store = session.db.lock().expect("db lock");
         let is_new = db::insert_message(
-            &conn,
-            &session.db_key,
+            &store.conn,
+            &store.key,
             &db::NewMessage {
                 id: &envelope.id,
                 sender: &from,
@@ -402,12 +407,12 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
         )?;
         // A message we have read before was sent again because our receipt got
         // lost, so repeat the receipt.
-        let acknowledge = read_now || (!is_echo && db::is_read_acked(&conn, &envelope.id)?);
+        let acknowledge = read_now || (!is_echo && db::is_read_acked(&store.conn, &envelope.id)?);
         let shown_id = match control::parse(&content) {
             Some(change) => change.target().to_string(),
             None => envelope.id.clone(),
         };
-        let shown = db::get_message(&conn, &session.db_key, &session.username, &shown_id)?;
+        let shown = db::get_message(&store.conn, &store.key, &session.username, &shown_id)?;
         Ok::<_, crate::error::AppError>((is_new, acknowledge, shown))
     })();
     let (is_new, acknowledge, shown) = match stored {
@@ -457,13 +462,13 @@ pub fn go_ready(app: &AppHandle) {
 
     let relay_id = state.relay_id.lock().expect("state lock").clone();
     let unsent = (|| {
-        let conn = session.db.lock().expect("db lock");
+        let store = session.db.lock().expect("db lock");
         // An older relay sends no id, so every connection may be a new run.
-        if relay_id.is_none() || db::get_setting(&conn, "relay_id")? != relay_id {
-            db::resend_unread(&conn, &session.username)?;
-            db::set_setting(&conn, "relay_id", relay_id.as_deref().unwrap_or(""))?;
+        if relay_id.is_none() || db::get_setting(&store.conn, "relay_id")? != relay_id {
+            db::resend_unread(&store.conn, &session.username)?;
+            db::set_setting(&store.conn, "relay_id", relay_id.as_deref().unwrap_or(""))?;
         }
-        db::unsent(&conn, &session.db_key, &session.username)
+        db::unsent(&store.conn, &store.key, &session.username)
     })();
     match unsent {
         Ok(messages) => {
@@ -503,13 +508,13 @@ pub fn send_read_receipts(app: &AppHandle) {
     }
     let Ok(session) = state.current_session() else { return };
     let Some(ws) = state.ws_handle().filter(WsHandle::is_connected) else { return };
-    let conn = session.db.lock().expect("db lock");
-    let result = db::unacked_incoming_ids(&conn, &session.username).and_then(|ids| {
+    let store = session.db.lock().expect("db lock");
+    let result = db::unacked_incoming_ids(&store.conn, &session.username).and_then(|ids| {
         // The relay ignores receipts with more than 4096 ids.
         for chunk in ids.chunks(1000) {
             ws.send(ClientFrame::ReadAck { to: session.peer_username.clone(), ids: chunk.to_vec() });
         }
-        db::mark_read_acked(&conn, &ids)
+        db::mark_read_acked(&store.conn, &ids)
     });
     if let Err(e) = result {
         warn!("cannot send read receipts: {e}");
@@ -520,8 +525,8 @@ pub fn send_read_receipts(app: &AppHandle) {
 fn record_peer_last_seen(app: &AppHandle) {
     let state = app.state::<AppState>();
     let Ok(session) = state.current_session() else { return };
-    let conn = session.db.lock().expect("db lock");
-    if let Err(e) = db::set_setting(&conn, "peer_last_seen", &now_ms().to_string()) {
+    let store = session.db.lock().expect("db lock");
+    if let Err(e) = db::set_setting(&store.conn, "peer_last_seen", &now_ms().to_string()) {
         warn!("cannot persist peer last seen: {e}");
     }
 }
@@ -530,8 +535,8 @@ fn record_peer_last_seen(app: &AppHandle) {
 pub fn peer_last_seen(app: &AppHandle) -> Option<i64> {
     let state = app.state::<AppState>();
     let session = state.current_session().ok()?;
-    let conn = session.db.lock().expect("db lock");
-    db::get_setting(&conn, "peer_last_seen")
+    let store = session.db.lock().expect("db lock");
+    db::get_setting(&store.conn, "peer_last_seen")
         .ok()
         .flatten()
         .and_then(|v| v.parse().ok())

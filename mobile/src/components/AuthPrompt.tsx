@@ -1,41 +1,55 @@
-import React, {useState} from 'react';
+import React, {useCallback, useEffect, useState} from 'react';
 import {ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
-import {core} from '../core/session';
+import {core, errorText} from '../core/session';
 import {TERMINAL, FONT_MONO} from '../theme/theme';
 
 interface Props {
-  initialUsername: string;
-  onAuthenticated: () => void;
+  onAuthenticated: (firstUnreadId: string | null) => void;
   onCancel: () => void;
 }
 
-// The login overlay always asks for a username + password (there are two
-// permanent, pre-provisioned users - no sign-up or setup). It is revealed only
-// after the secret two-finger gesture.
-export function AuthPrompt({initialUsername, onAuthenticated, onCancel}: Props) {
-  const [username, setUsername] = useState(initialUsername);
+// The login overlay, revealed only after the secret two-finger gesture. Every
+// install belongs to one person, so it only asks for the password.
+export function AuthPrompt({onAuthenticated, onCancel}: Props) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Seconds left after too many wrong passwords. */
+  const [wait, setWait] = useState(0);
 
-  const submit = async () => {
-    if (busy) return;
-    setError(null);
-    if (!username.trim() || !password) {
-      setError('Authentication failed.');
+  const checkWait = useCallback(async () => setWait(await core.loginWait()), []);
+
+  useEffect(() => {
+    void checkWait();
+  }, [checkWait]);
+
+  const waiting = wait > 0;
+  useEffect(() => {
+    if (!waiting) {
+      setError(null);
       return;
     }
+    const timer = setInterval(() => void checkWait(), 1000);
+    return () => clearInterval(timer);
+  }, [waiting, checkWait]);
+
+  const submit = async () => {
+    if (busy || waiting || !password) return;
+    setError(null);
     setBusy(true);
     try {
-      await core.login(username.trim(), password);
+      const {firstUnreadId} = await core.login(password);
       setPassword('');
-      onAuthenticated();
-    } catch {
-      setError('Authentication failed.');
+      onAuthenticated(firstUnreadId);
+    } catch (err) {
       setPassword('');
+      await checkWait();
+      setError(errorText(err));
       setBusy(false);
     }
   };
+
+  const clock = `${Math.floor(wait / 60)}:${String(wait % 60).padStart(2, '0')}`;
 
   return (
     <Modal transparent animationType="fade" onRequestClose={onCancel}>
@@ -46,18 +60,6 @@ export function AuthPrompt({initialUsername, onAuthenticated, onCancel}: Props) 
           </Text>
           <Text style={styles.notice}>Authentication required.</Text>
 
-          <Text style={styles.label}>USERNAME</Text>
-          <TextInput
-            style={styles.input}
-            value={username}
-            onChangeText={setUsername}
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!busy}
-            placeholder="username"
-            placeholderTextColor={TERMINAL.muted}
-          />
-
           <Text style={styles.label}>PASSWORD</Text>
           <TextInput
             style={styles.input}
@@ -65,19 +67,27 @@ export function AuthPrompt({initialUsername, onAuthenticated, onCancel}: Props) 
             onChangeText={setPassword}
             secureTextEntry
             autoCapitalize="none"
-            editable={!busy}
+            autoFocus
+            editable={!busy && !waiting}
             placeholder="password"
             placeholderTextColor={TERMINAL.muted}
             onSubmitEditing={submit}
           />
 
-          {error && <Text style={styles.error}>{error}</Text>}
+          {(waiting || error) && (
+            <Text style={styles.error}>
+              {waiting ? `Too many attempts. Try again in ${clock}.` : error}
+            </Text>
+          )}
 
           <View style={styles.actions}>
             <Pressable style={[styles.btn, styles.btnGhost]} onPress={onCancel} disabled={busy}>
               <Text style={styles.btnGhostText}>Cancel</Text>
             </Pressable>
-            <Pressable style={[styles.btn, styles.btnPrimary, busy && styles.btnDisabled]} onPress={submit} disabled={busy}>
+            <Pressable
+              style={[styles.btn, styles.btnPrimary, (busy || waiting) && styles.btnDisabled]}
+              onPress={submit}
+              disabled={busy || waiting}>
               {busy ? (
                 <ActivityIndicator color="#05210c" size="small" />
               ) : (

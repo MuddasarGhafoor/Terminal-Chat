@@ -6,11 +6,21 @@
 // Semantics mirror desktop/src-tauri/src/commands.rs and ws_client.rs exactly,
 // so mobile behaves like a desktop client against the same relay and protocol.
 
-import {encodeDelete, encodeEdit, isControl, parseChange, parseMessageContent} from '@shared/messageText';
-import {MAX_HEADER_CHARS, MAX_MESSAGE_CHARS, type ServerFrame} from '@shared/protocol';
+import {
+  encodeDelete,
+  encodeEdit,
+  encodePin,
+  encodeReaction,
+  isControl,
+  isReaction,
+  parseChange,
+  parseMessageContent,
+} from '@shared/messageText';
+import {MAX_HEADER_CHARS, MAX_MESSAGE_CHARS, TYPING_ID, type ServerFrame} from '@shared/protocol';
 import {STATUS, type Message, type MessageStatus, type PeerStatus, type PresenceState} from '@shared/types';
 
-import {loadConfig, type LoadedConfig} from './config';
+import {passwordFailed, passwordSucceeded, secondsToWait} from './attempts';
+import {loadConfig, type IdentityFile, type LoadedConfig} from './config';
 import {
   aeadDecrypt,
   aeadEncrypt,
@@ -24,23 +34,29 @@ import {ensureNotificationSetup, showActivityNotification} from './notifications
 import {loadNotificationsEnabled, loadOrCreateDeviceId, saveNotificationsEnabled} from './prefs';
 import {RelayClient} from './relay';
 import {base64ToBytes, bytesToBase64, bytesToUtf8, utf8ToBytes} from '../lib/encoding';
-import {uuidv4} from '../lib/rand';
+import {randomBytes, uuidv4} from '../lib/rand';
 
 interface ActiveSession {
   username: string;
   peerUsername: string;
   convKey: Uint8Array;
-  dbKey: Uint8Array;
   store: MessageStore;
+  /** The private key, sealed with the current password. */
+  identity: IdentityFile;
 }
+
+/** The same as on the desktop (provision/src/lib.rs). */
+const MIN_PASSWORD_CHARS = 10;
 
 interface CoreEvents {
   message: Message;
-  /** A stored message was edited or deleted. */
+  /** A stored message was edited, deleted, reacted to or pinned. */
   updated: Message;
   status: {ids: string[]; status: MessageStatus};
   connection: boolean;
   peerPresence: {state: PresenceState; lastSeen: number | null};
+  /** The other person is typing right now. */
+  typing: null;
 }
 
 type Listener<K extends keyof CoreEvents> = (payload: CoreEvents[K]) => void;
@@ -60,8 +76,13 @@ export class AuthError extends Error {
   }
 }
 
-/** A message that cannot be sent; the text is meant for the user. */
+/** Something that cannot be done; the text is meant for the user. */
 export class MessageError extends Error {}
+
+/** What to tell the user about a failure. */
+export function errorText(err: unknown): string {
+  return err instanceof AuthError || err instanceof MessageError ? err.message : 'Something went wrong.';
+}
 
 class TerminalChatCore {
   private configResult = loadConfig();
@@ -79,6 +100,8 @@ class TerminalChatCore {
   /** Incoming messages are stored one after the other, in order. */
   private incoming: Promise<void> = Promise.resolve();
   private notificationsEnabled = true;
+  /** The chat has been on screen since the login. */
+  private opened = false;
 
   private readonly listeners: {[K in keyof CoreEvents]: Set<Listener<K>>} = {
     message: new Set(),
@@ -86,6 +109,7 @@ class TerminalChatCore {
     status: new Set(),
     connection: new Set(),
     peerPresence: new Set(),
+    typing: new Set(),
   };
 
   // --- lifecycle ----------------------------------------------------------
@@ -155,46 +179,117 @@ class TerminalChatCore {
     return this.session;
   }
 
-  /** Authenticate and open the encrypted store. Throws AuthError on failure. */
-  async login(username: string, password: string): Promise<void> {
-    const loaded = this.requireConfig();
-    if (username.trim() !== loaded.localUser.username) {
-      throw new AuthError();
-    }
+  /** Seconds until the next password can be tried. */
+  loginWait(): Promise<number> {
+    return secondsToWait();
+  }
 
+  /**
+   * Check the password by opening the private key with it. Wrong ones cost time,
+   * more and more of it.
+   */
+  private async checkPassword(identity: IdentityFile, password: string): Promise<Uint8Array> {
+    const wait = await secondsToWait();
+    if (wait > 0) {
+      const left = wait < 60 ? `${wait} seconds` : `${Math.ceil(wait / 60)} minutes`;
+      throw new MessageError(`Too many attempts. Try again in ${left}.`);
+    }
     let secret: Uint8Array;
-    let convKey: Uint8Array;
-    let dbKey: Uint8Array;
     try {
-      secret = await decryptIdentity(loaded.identity, password);
-      convKey = conversationKey(
-        secret,
-        loaded.peerUser.x25519Public,
-        loaded.localUser.username,
-        loaded.peerUser.username,
-      );
-      dbKey = await deriveKey32(password, base64ToBytes(loaded.identity.dbSalt));
+      secret = await decryptIdentity(identity, password);
     } catch {
+      await passwordFailed();
       throw new AuthError();
     }
+    await passwordSucceeded();
+    return secret;
+  }
 
+  /**
+   * Authenticate and open the encrypted store. Throws AuthError when the
+   * password is wrong. Returns the first message that came in since the chat was
+   * last open.
+   */
+  async login(password: string): Promise<{firstUnreadId: string | null}> {
+    if (this.session) {
+      await this.checkPassword(this.session.identity, password);
+    } else {
+      this.session = await this.openSession(password);
+    }
+    const unread = await this.session.store.unackedIncomingIds();
+    return {firstUnreadId: unread[0] ?? null};
+  }
+
+  private async openSession(password: string): Promise<ActiveSession> {
+    const loaded = this.requireConfig();
     const store = await MessageStore.open({
-      dbKey,
       localUsername: loaded.localUser.username,
       peerUsername: loaded.peerUser.username,
       localPublic: loaded.localUser.x25519Public,
       peerPublic: loaded.peerUser.x25519Public,
     });
+    try {
+      // After a password change the bundled identity no longer counts. One that
+      // is left over from another account is ignored.
+      const changed = await store.changedIdentity();
+      const identity =
+        changed?.x25519Public === loaded.identity.x25519Public ? changed : loaded.identity;
+      const secret = await this.checkPassword(identity, password);
+      store.unlock(await deriveKey32(password, base64ToBytes(identity.dbSalt)));
+      return {
+        username: loaded.localUser.username,
+        peerUsername: loaded.peerUser.username,
+        convKey: conversationKey(
+          secret,
+          loaded.peerUser.x25519Public,
+          loaded.localUser.username,
+          loaded.peerUser.username,
+        ),
+        store,
+        identity,
+      };
+    } catch (err) {
+      store.close();
+      throw err;
+    }
+  }
 
-    this.session = {
-      username: loaded.localUser.username,
-      peerUsername: loaded.peerUser.username,
-      convKey,
-      dbKey,
-      store,
-    };
-
+  /**
+   * The chat is on screen and listens for messages. The first time, tell the
+   * relay that this device can store them, and send what is waiting.
+   */
+  async chatOpened(): Promise<void> {
+    if (this.opened) return;
+    this.opened = true;
     await this.goReady();
+  }
+
+  /** Change the password of this phone. */
+  async changePassword(current: string, next: string): Promise<void> {
+    const session = this.requireSession();
+    if (Array.from(next).length < MIN_PASSWORD_CHARS) {
+      throw new MessageError(`The new password needs at least ${MIN_PASSWORD_CHARS} characters.`);
+    }
+    const secret = await this.checkPassword(session.identity, current);
+    const [keySalt, dbSalt] = [randomBytes(16), randomBytes(16)];
+    const {username, x25519Public} = session.identity;
+    const sealed = aeadEncrypt(await deriveKey32(next, keySalt), secret, utf8ToBytes(username));
+    const dbKey = await deriveKey32(next, dbSalt);
+    const identity: IdentityFile = {
+      username,
+      x25519Public,
+      keySalt: bytesToBase64(keySalt),
+      dbSalt: bytesToBase64(dbSalt),
+      encryptedPrivateKey: {
+        nonce: bytesToBase64(sealed.nonce),
+        ciphertext: bytesToBase64(sealed.ciphertext),
+      },
+    };
+    // No message may come in while everything is sealed again.
+    const change = this.incoming.then(() => session.store.changeKey(dbKey, identity));
+    this.incoming = change.catch(() => undefined);
+    await change;
+    session.identity = identity;
   }
 
   // --- messaging ----------------------------------------------------------
@@ -277,6 +372,44 @@ class TerminalChatCore {
     return this.storedMessage(session, id);
   }
 
+  /** React to a message, or take the reaction back with an empty one. */
+  async setReaction(id: string, emoji: string): Promise<Message> {
+    const session = this.requireSession();
+    if (!isReaction(emoji)) throw new MessageError('This reaction cannot be sent.');
+    const current = await this.storedMessage(session, id);
+    if (!current.deleted && (current.myReaction ?? '') !== emoji) {
+      await this.storeAndSend(session, encodeReaction(id, emoji));
+    }
+    return this.storedMessage(session, id);
+  }
+
+  /** Pin a message for both people, or unpin it. */
+  async setPinned(id: string, pinned: boolean): Promise<Message> {
+    const session = this.requireSession();
+    const current = await this.storedMessage(session, id);
+    if (!current.deleted && current.pinned !== pinned) {
+      await this.storeAndSend(session, encodePin(id, pinned));
+    }
+    return this.storedMessage(session, id);
+  }
+
+  /** Star a message on this phone only. */
+  async setStarred(id: string, starred: boolean): Promise<Message> {
+    const session = this.requireSession();
+    await session.store.setStarred(id, starred);
+    return this.storedMessage(session, id);
+  }
+
+  async listPinned(): Promise<Message[]> {
+    return this.requireSession().store.listPinned();
+  }
+
+  /** Let the other person see that you are typing, while they have the chat open. */
+  sendTyping(): void {
+    if (!this.session || !this.connected || this.peerPresence !== 'CHAT_ACTIVE') return;
+    this.relay?.send({type: 'read_ack', to: this.session.peerUsername, ids: [TYPING_ID]});
+  }
+
   private sendEnvelope(session: ActiveSession, id: string, content: string, createdAt: number): void {
     if (!this.connected) return; // sent from the store after reconnecting
     const aad = transportAad(session.username, session.peerUsername, id, createdAt);
@@ -295,7 +428,7 @@ class TerminalChatCore {
 
   /**
    * Tell the relay this device can store messages, and hand it everything that
-   * is waiting. Called after login and after every reconnect; does nothing
+   * is waiting. Called after the login and after every reconnect; does nothing
    * until both a session and a connection exist.
    */
   private async goReady(): Promise<void> {
@@ -370,13 +503,8 @@ class TerminalChatCore {
 
   /** Delete local history. Re-confirms the password (never touches the peer). */
   async deleteChat(password: string): Promise<void> {
-    const loaded = this.requireConfig();
     const session = this.requireSession();
-    try {
-      await decryptIdentity(loaded.identity, password);
-    } catch {
-      throw new AuthError();
-    }
+    await this.checkPassword(session.identity, password);
     await session.store.deleteAllMessages();
   }
 
@@ -419,7 +547,8 @@ class TerminalChatCore {
         void this.applyStatus(frame.ids, STATUS.DELIVERED);
         break;
       case 'read':
-        void this.applyStatus(frame.ids, STATUS.READ);
+        if (frame.ids.length === 1 && frame.ids[0] === TYPING_ID) this.emit('typing', null);
+        else void this.applyStatus(frame.ids, STATUS.READ);
         break;
       case 'message':
         this.incoming = this.incoming.then(() => this.handleIncomingMessage(frame.from, frame.envelope));
@@ -481,8 +610,8 @@ class TerminalChatCore {
       return;
     }
 
-    // Edits and deletions are not something to read: they count as read as soon
-    // as they are stored, which also tells the sender they have arrived.
+    // Changes are not something to read: they count as read as soon as they are
+    // stored, which also tells the sender they have arrived.
     const change = parseChange(content);
     const control = isControl(content);
     const readNow = !isEcho && (control || this.isReading());

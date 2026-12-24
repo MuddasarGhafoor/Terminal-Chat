@@ -74,6 +74,9 @@ mod tests {
             status: 3,
             edited_at: None,
             deleted: false,
+            reactions: Default::default(),
+            pinned_at: None,
+            starred: false,
         }
     }
 

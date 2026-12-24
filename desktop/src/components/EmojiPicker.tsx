@@ -24,7 +24,7 @@ export function EmojiPicker({ onPick, theme }: EmojiPickerProps) {
     <div className="emoji-mart-anchor">
       <Picker
         data={data}
-        theme={theme}
+        theme={theme === "light" ? "light" : "dark"}
         set="native"
         previewPosition="none"
         navPosition="top"

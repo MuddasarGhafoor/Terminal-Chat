@@ -2,7 +2,7 @@
 // Ported from desktop/src/lib/terminalFeed.ts (pure logic; only the rendering
 // layer differs between platforms).
 
-export type TerminalLineKind = 'info' | 'ok' | 'warn' | 'error' | 'progress' | 'muted';
+export type TerminalLineKind = 'info' | 'ok' | 'warn' | 'error' | 'progress' | 'muted' | 'prompt';
 
 export interface TerminalLine {
   id: number;

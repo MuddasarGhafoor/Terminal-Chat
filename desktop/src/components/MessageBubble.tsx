@@ -1,23 +1,25 @@
-// One message: bubble, quoted original, time and ticks, and the buttons beside
-// it. Memoized, so a new message or tick redraws one bubble and not the chat.
+// One message: bubble, quoted original, time and ticks, reactions, and the
+// buttons beside it. Memoized, so a new message or tick redraws one bubble and not the chat.
 
-import { Fragment, memo } from "react";
-import { ChevronDown, Reply } from "lucide-react";
+import { memo } from "react";
+import { ChevronDown, Pin, Reply, SmilePlus, Star } from "lucide-react";
 import type { Message } from "../types";
 import { formatTime } from "../lib/format";
 import {
   analyzeEmoji,
   emojiSizeClass,
+  parseFormatting,
   parseMessageContent,
   replyPreview,
-  tokenizeLinks,
 } from "@shared/messageText";
 import type { MenuPosition } from "./MessageMenu";
 import { MessageTicks } from "./MessageTicks";
 
 export interface BubbleActions {
   onReply: (msg: Message) => void;
-  onMenu: (msg: Message, at: MenuPosition) => void;
+  /** `reactions` opens only the reactions, not the whole menu. */
+  onMenu: (msg: Message, at: MenuPosition, reactions?: boolean) => void;
+  onReact: (msg: Message, emoji: string) => void;
   /** Show the quoted original in the chat. */
   onJumpToMessage: (id: string) => void;
   onOpenLink: (url: string) => void;
@@ -30,6 +32,8 @@ interface MessageBubbleProps extends BubbleActions {
   searchQuery: string;
   peerName: string;
   flash: boolean;
+  /** It has just arrived, so it moves into place. */
+  fresh: boolean;
 }
 
 /** Split a message body into highlighted / plain segments for search. */
@@ -58,29 +62,51 @@ function highlight(text: string, query: string): React.ReactNode {
   return parts;
 }
 
-/**
- * Render a message body: URLs open in the browser; the remaining text keeps
- * search highlighting. Emoji-only bodies skip link parsing entirely.
- */
-function renderBody(
-  body: string,
-  query: string,
-  emojiOnly: boolean,
-  onOpenLink: (url: string) => void
-): React.ReactNode {
-  if (emojiOnly) return body;
-  return tokenizeLinks(body).map((tok, i) => {
-    if (tok.type === "text") return <Fragment key={i}>{highlight(tok.value, query)}</Fragment>;
-    const open = (e: React.MouseEvent) => {
-      e.preventDefault();
-      if (e.button !== 2) onOpenLink(tok.href!);
-    };
-    return (
-      <a key={i} className="bubble__link" href={tok.href} onClick={open} onAuxClick={open}>
-        {highlight(tok.value, query)}
-      </a>
-    );
+/** Render a message body: formatting, links and marked search matches. */
+function renderBody(body: string, query: string, onOpenLink: (url: string) => void): React.ReactNode {
+  return parseFormatting(body).map((span, i) => {
+    let node = highlight(span.text, query);
+    if (span.block) return <pre key={i} className="bubble__code-block">{node}</pre>;
+    if (span.code) return <code key={i} className="bubble__code">{node}</code>;
+    if (span.href) {
+      const open = (e: React.MouseEvent) => {
+        e.preventDefault();
+        if (e.button !== 2) onOpenLink(span.href!);
+      };
+      node = (
+        <a className="bubble__link" href={span.href} onClick={open} onAuxClick={open}>
+          {node}
+        </a>
+      );
+    }
+    if (span.italic) node = <em>{node}</em>;
+    if (span.bold) node = <strong>{node}</strong>;
+    return <span key={i}>{node}</span>;
   });
+}
+
+/** Reactions of both people; the same emoji twice becomes one with a count. */
+function Reactions({ message, peerName, onReact }: { message: Message; peerName: string; onReact: BubbleActions["onReact"] }) {
+  const { myReaction: mine, peerReaction: theirs } = message;
+  if (!mine && !theirs) return null;
+  const both = mine === theirs;
+  const chip = (emoji: string, own: boolean, title: string, text: string) => (
+    <button
+      type="button"
+      className={`reactions__chip ${own ? "is-mine" : ""}`}
+      title={title}
+      onClick={() => onReact(message, own ? "" : emoji)}
+    >
+      {text}
+    </button>
+  );
+  return (
+    <div className="reactions">
+      {both && mine && chip(mine, true, `You and ${peerName}`, `${mine} 2`)}
+      {!both && theirs && chip(theirs, false, peerName, theirs)}
+      {!both && mine && chip(mine, true, "You", mine)}
+    </div>
+  );
 }
 
 function Quote({
@@ -118,8 +144,10 @@ export const MessageBubble = memo(function MessageBubble({
   searchQuery,
   peerName,
   flash,
+  fresh,
   onReply,
   onMenu,
+  onReact,
   onJumpToMessage,
   onOpenLink,
 }: MessageBubbleProps) {
@@ -128,6 +156,21 @@ export const MessageBubble = memo(function MessageBubble({
 
   const actions = (
     <div className="bubble__actions">
+      {!message.deleted && (
+        <button
+          type="button"
+          className="bubble__action"
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            onMenu(message, { x: box.left, y: box.bottom + 2 }, true);
+          }}
+          title="React"
+          aria-label="React to message"
+          aria-haspopup="menu"
+        >
+          <SmilePlus size={16} />
+        </button>
+      )}
       {!message.deleted && (
         <button
           type="button"
@@ -155,9 +198,26 @@ export const MessageBubble = memo(function MessageBubble({
     </div>
   );
 
+  const hasReactions = Boolean(message.myReaction || message.peerReaction);
+  const out = message.direction === "out";
+
+  // Inside the text, so it can sit beside a short last line.
+  const meta = (
+    <span className="bubble__meta">
+      {message.pinned && <Pin size={11} aria-label="Pinned" />}
+      {message.starred && <Star size={11} fill="currentColor" aria-label="Starred" />}
+      {message.edited && !message.deleted && <span>edited</span>}
+      <span className="bubble__time">{formatTime(message.timestamp)}</span>
+      {out && !message.deleted && <MessageTicks status={message.status} />}
+    </span>
+  );
+
   return (
-    <div className={`bubble-row bubble-row--${message.direction}`} data-message-id={message.id}>
-      {message.direction === "out" && actions}
+    <div
+      className={`bubble-row bubble-row--${message.direction} ${hasReactions ? "has-reactions" : ""} ${fresh ? "is-fresh" : ""}`}
+      data-message-id={message.id}
+    >
+      {out && actions}
       <div
         className={`bubble bubble--${message.direction} ${emojiClass} ${flash ? "is-flash" : ""}`}
         onContextMenu={(e) => onMenu(message, { x: e.clientX, y: e.clientY })}
@@ -165,20 +225,19 @@ export const MessageBubble = memo(function MessageBubble({
         {replyToId && (
           <Quote id={replyToId} original={original} peerName={peerName} onJump={onJumpToMessage} />
         )}
-        {message.deleted ? (
-          <div className="bubble__text bubble__text--deleted">Message deleted</div>
-        ) : (
-          <div className="bubble__text">
-            {renderBody(body, searchQuery, Boolean(emojiClass), onOpenLink)}
-          </div>
-        )}
-        <div className="bubble__meta">
-          {message.edited && !message.deleted && <span>edited</span>}
-          <span className="bubble__time">{formatTime(message.timestamp)}</span>
-          {message.direction === "out" && !message.deleted && <MessageTicks status={message.status} />}
+        <div className={`bubble__text ${message.deleted ? "bubble__text--deleted" : ""}`}>
+          {/* Only shown by the terminal theme. */}
+          <span className="bubble__author">{out ? "you" : peerName}&gt; </span>
+          {message.deleted
+            ? "Message deleted"
+            : emojiClass
+              ? <span className="bubble__emoji">{body}</span>
+              : renderBody(body, searchQuery, onOpenLink)}
+          {meta}
         </div>
+        <Reactions message={message} peerName={peerName} onReact={onReact} />
       </div>
-      {message.direction === "in" && actions}
+      {!out && actions}
     </div>
   );
 });

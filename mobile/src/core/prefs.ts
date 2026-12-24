@@ -1,14 +1,17 @@
-// Device-local preferences (theme + notification toggle). These are stored in
+// Device-local preferences (look, notification toggle, login attempts). These are stored in
 // AsyncStorage: non-secret, device-specific, and NEVER synchronized - exactly
 // like the desktop client (theme in the DB, notification toggle in a local
 // file). On mobile both live here.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type {Theme} from '@shared/types';
+import {lookFrom, type Look} from '@shared/types';
 
 import {uuidv4} from '../lib/rand';
 
 const THEME_KEY = 'tc:theme';
+const ACCENT_KEY = 'tc:accent';
+const TEXT_SIZE_KEY = 'tc:text-size';
+const ATTEMPTS_KEY = 'tc:login-attempts';
 const NOTIFICATIONS_KEY = 'tc:notifications-enabled';
 const DEVICE_ID_KEY = 'tc:device-id';
 
@@ -27,13 +30,37 @@ export async function loadOrCreateDeviceId(): Promise<string> {
   return id;
 }
 
-export async function loadTheme(): Promise<Theme> {
-  const value = await AsyncStorage.getItem(THEME_KEY);
-  return value === 'light' ? 'light' : 'dark';
+export async function loadLook(): Promise<Look> {
+  const [theme, accent, textSize] = await AsyncStorage.multiGet([THEME_KEY, ACCENT_KEY, TEXT_SIZE_KEY]);
+  return lookFrom(theme[1], accent[1], textSize[1]);
 }
 
-export async function saveTheme(theme: Theme): Promise<void> {
-  await AsyncStorage.setItem(THEME_KEY, theme);
+export async function saveLook(look: Look): Promise<void> {
+  await AsyncStorage.multiSet([
+    [THEME_KEY, look.theme],
+    [ACCENT_KEY, look.accent],
+    [TEXT_SIZE_KEY, look.textSize],
+  ]);
+}
+
+/** Wrong passwords in a row, and when the next one can be tried. */
+export interface Attempts {
+  failures: number;
+  /** ms since epoch */
+  blockedUntil: number;
+}
+
+export async function loadAttempts(): Promise<Attempts> {
+  try {
+    const saved = JSON.parse((await AsyncStorage.getItem(ATTEMPTS_KEY)) ?? '{}');
+    return {failures: Number(saved.failures) || 0, blockedUntil: Number(saved.blockedUntil) || 0};
+  } catch {
+    return {failures: 0, blockedUntil: 0};
+  }
+}
+
+export async function saveAttempts(attempts: Attempts): Promise<void> {
+  await AsyncStorage.setItem(ATTEMPTS_KEY, JSON.stringify(attempts));
 }
 
 /** Notifications default to enabled (matches desktop). */

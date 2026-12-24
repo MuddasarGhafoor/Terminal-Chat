@@ -37,6 +37,13 @@ pub const MAX_HEADER_CHARS: usize = 256;
 /// Maximum number of messages the relay will queue per recipient.
 pub const MAX_QUEUE_PER_USER: usize = 10_000;
 
+/// "I am typing", sent as a `ReadAck` for a message with this id.
+///
+/// It must reach the other person at once or not at all. A read receipt is the
+/// only thing the relay passes on without queueing it, so this works with every
+/// relay, and apps that do not know it find no such message and ignore it.
+pub const TYPING_ID: &str = "typing";
+
 /// Presence states. Exactly three, per specification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]

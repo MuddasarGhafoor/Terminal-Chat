@@ -6,7 +6,7 @@
 // occasional multi-frame progress bars - yielding effectively unbounded,
 // realistic Linux-console output.
 
-export type TerminalLineKind = "info" | "ok" | "warn" | "error" | "progress" | "muted";
+export type TerminalLineKind = "info" | "ok" | "warn" | "error" | "progress" | "muted" | "prompt";
 
 export interface TerminalLine {
   id: number;

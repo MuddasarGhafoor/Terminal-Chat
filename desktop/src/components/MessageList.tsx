@@ -1,12 +1,21 @@
 // Scrollable message area with day separators. Older pages load when scrolling
 // near the top, without moving what is being read. New messages scroll into
-// view unless the user has scrolled up to read history.
+// view unless the user has scrolled up to read history; then a button counts
+// them and leads back down.
 
-import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { parseMessageContent } from "@shared/messageText";
 import type { Message } from "../types";
 import { formatDateSeparator, isDifferentDay } from "../lib/format";
 import { MessageBubble, type BubbleActions } from "./MessageBubble";
+
+/** Messages that came in while nobody was looking. */
+export interface Unread {
+  /** The "New messages" line is above this one. */
+  firstId: string;
+  lastId: string;
+}
 
 interface MessageListProps extends BubbleActions {
   messages: Message[];
@@ -16,6 +25,9 @@ interface MessageListProps extends BubbleActions {
   /** The first page has arrived. */
   loaded: boolean;
   hasMore: boolean;
+  unread: Unread | null;
+  /** Ids of messages that have just arrived. */
+  fresh: ReadonlySet<string>;
   peerName: string;
   /** Message to scroll to and highlight for a moment. */
   flashId: string | null;
@@ -24,6 +36,13 @@ interface MessageListProps extends BubbleActions {
 
 /** Load the next page when this close to the top. */
 const LOAD_DISTANCE = 600;
+/** Closer to the end than this counts as being there. */
+const END_DISTANCE = 80;
+/** Space above the "New messages" line when it is scrolled to. */
+const LINE_MARGIN = 48;
+
+const isAfter = (a: Message, b: Message) =>
+  a.timestamp > b.timestamp || (a.timestamp === b.timestamp && a.id > b.id);
 
 export function MessageList({
   messages,
@@ -31,25 +50,49 @@ export function MessageList({
   searchQuery,
   loaded,
   hasMore,
+  unread,
+  fresh,
   peerName,
   flashId,
   onLoadOlder,
   ...actions
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const lineRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const [atEnd, setAtEnd] = useState(true);
+  // The newest message that was on screen; later ones are counted.
+  const seen = useRef<Message | null>(null);
+  // The last of the new messages that were already shown from the line on.
+  const begun = useRef<string | undefined>(undefined);
   // Where the view was before the list changed.
-  const before = useRef<{ firstId?: string; height: number; top: number }>({ height: 0, top: 0 });
+  const before = useRef<{ firstId?: string; lastId?: string; height: number; top: number }>({
+    height: 0,
+    top: 0,
+  });
+
+  const last = messages[messages.length - 1];
 
   const remember = () => {
     const el = scrollRef.current;
-    if (el) before.current = { firstId: messages[0]?.id, height: el.scrollHeight, top: el.scrollTop };
+    if (!el) return;
+    before.current = {
+      firstId: messages[0]?.id,
+      lastId: last?.id,
+      height: el.scrollHeight,
+      top: el.scrollTop,
+    };
+    const end = el.scrollHeight - el.scrollTop - el.clientHeight < END_DISTANCE;
+    if (end && last) seen.current = last;
+    setAtEnd(end);
   };
 
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const end = el.scrollHeight - el.scrollTop - el.clientHeight < END_DISTANCE;
+    if (end && !stickToBottom.current) begun.current = last?.id;
+    stickToBottom.current = end;
     remember();
     if (hasMore && el.scrollTop < LOAD_DISTANCE) onLoadOlder();
   };
@@ -57,15 +100,32 @@ export function MessageList({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const { firstId, height, top } = before.current;
+    const { firstId, lastId, height, top } = before.current;
+    // Whoever sends something wants to see it.
+    if (lastId && last?.id !== lastId && last?.direction === "out" && fresh.has(last.id)) {
+      stickToBottom.current = true;
+    }
     if (stickToBottom.current) {
-      el.scrollTop = el.scrollHeight;
+      const end = el.scrollHeight - el.clientHeight;
+      const line = lineRef.current;
+      // Begin at the "New messages" line when they do not all fit.
+      const news = line && unread?.lastId === last?.id && last?.id !== begun.current;
+      const start = news ? line.offsetTop - LINE_MARGIN : end;
+      if (news) begun.current = last?.id;
+      if (start < end) {
+        el.scrollTop = start;
+        stickToBottom.current = false;
+        const first = messages.findIndex((m) => m.id === unread?.firstId);
+        seen.current = messages[first - 1] ?? null;
+      } else {
+        el.scrollTop = end;
+      }
     } else if (firstId && messages[0]?.id !== firstId && messages.some((m) => m.id === firstId)) {
       // Older messages were added above: keep the same ones in view.
       el.scrollTop = top + (el.scrollHeight - height);
     }
     remember();
-  }, [messages]);
+  }, [messages, unread]);
 
   // A page that does not fill the window cannot be scrolled, so go on loading.
   useEffect(() => {
@@ -73,7 +133,8 @@ export function MessageList({
     if (hasMore && el && el.scrollHeight <= el.clientHeight + LOAD_DISTANCE) onLoadOlder();
   }, [messages, hasMore, onLoadOlder]);
 
-  // Keep the newest message in view when the window or the composer resizes.
+  // Keep the newest message in view when the window, the composer or the text
+  // size changes.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -81,6 +142,7 @@ export function MessageList({
       if (stickToBottom.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => observer.disconnect();
   }, []);
 
@@ -92,37 +154,62 @@ export function MessageList({
       ?.scrollIntoView({ block: "center" });
   }, [flashId]);
 
-  return (
-    <div className="messages" ref={scrollRef} onScroll={onScroll}>
-      <div className="messages__inner">
-        {loaded && messages.length === 0 && (
-          <div className="messages__empty">
-            {searchQuery ? "No messages match your search." : "No messages yet. Say hello, end-to-end encrypted."}
-          </div>
-        )}
+  const newBelow = atEnd
+    ? 0
+    : messages.filter((m) => m.direction === "in" && (!seen.current || isAfter(m, seen.current))).length;
 
-        {messages.map((msg, i) => {
-          const prev = messages[i - 1];
-          const replyToId = parseMessageContent(msg.content).replyToId;
-          return (
-            <Fragment key={msg.id}>
-              {(!prev || isDifferentDay(prev.timestamp, msg.timestamp)) && (
-                <div className="day-separator">
-                  <span>{formatDateSeparator(msg.timestamp)}</span>
-                </div>
-              )}
-              <MessageBubble
-                message={msg}
-                original={replyToId ? originals.get(replyToId) : undefined}
-                searchQuery={searchQuery}
-                peerName={peerName}
-                flash={msg.id === flashId}
-                {...actions}
-              />
-            </Fragment>
-          );
-        })}
+  return (
+    <div className="messages-area">
+      <div className="messages" ref={scrollRef} onScroll={onScroll}>
+        <div className="messages__inner">
+          {loaded && messages.length === 0 && (
+            <div className="messages__empty">
+              {searchQuery ? "No messages match your search." : "No messages yet. Say hello, end-to-end encrypted."}
+            </div>
+          )}
+
+          {messages.map((msg, i) => {
+            const prev = messages[i - 1];
+            const replyToId = parseMessageContent(msg.content).replyToId;
+            return (
+              <Fragment key={msg.id}>
+                {(!prev || isDifferentDay(prev.timestamp, msg.timestamp)) && (
+                  <div className="day-separator">
+                    <span>{formatDateSeparator(msg.timestamp)}</span>
+                  </div>
+                )}
+                {msg.id === unread?.firstId && (
+                  <div className="new-separator" ref={lineRef}>
+                    <span>New messages</span>
+                  </div>
+                )}
+                <MessageBubble
+                  message={msg}
+                  original={replyToId ? originals.get(replyToId) : undefined}
+                  searchQuery={searchQuery}
+                  peerName={peerName}
+                  flash={msg.id === flashId}
+                  fresh={fresh.has(msg.id)}
+                  {...actions}
+                />
+              </Fragment>
+            );
+          })}
+        </div>
       </div>
+
+      {!atEnd && (
+        <button
+          type="button"
+          className="jump"
+          onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })}
+          title="Newest messages"
+          aria-label={newBelow ? `Newest messages, ${newBelow} new` : "Newest messages"}
+        >
+          <ChevronDown size={20} />
+          {newBelow > 0 && <span className="jump__count">{newBelow > 99 ? "99+" : newBelow}</span>}
+        </button>
+      )}
     </div>
   );
 }

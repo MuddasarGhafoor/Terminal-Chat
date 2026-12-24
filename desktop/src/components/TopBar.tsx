@@ -2,18 +2,19 @@
 //
 // Left side  : the peer's name and their live presence (Online / Offline /
 //              last seen) - no avatar.
-// Right side : icon-only actions (search, notifications, theme,
-//              settings, delete, terminal) with hover tooltips. Activating search swaps the
-//              actions for a compact search input that lives inside the bar.
+// Right side : icon-only actions (search, starred, notifications, theme,
+//              settings, terminal) with hover tooltips. Activating search swaps
+//              the actions for a compact search input that lives inside the bar.
 
 import { useEffect, useRef } from "react";
-import { Search, Bell, BellOff, Sun, Moon, Settings, Trash2, TerminalSquare, X } from "lucide-react";
-import type { PeerStatus, PresenceState, Theme } from "../types";
+import { Search, Bell, BellOff, Settings, Star, SunMoon, TerminalSquare, X } from "lucide-react";
+import { THEMES, type PeerStatus, type PresenceState, type Theme } from "../types";
 import { formatLastSeen } from "../lib/format";
 
 interface TopBarProps {
   peer: PeerStatus;
   peerName: string;
+  typing: boolean;
   theme: Theme;
   searchOpen: boolean;
   searchQuery: string;
@@ -21,9 +22,9 @@ interface TopBarProps {
   onSearchChange: (value: string) => void;
   onToggleSearch: () => void;
   onToggleNotifications: () => void;
-  onToggleTheme: () => void;
+  onThemeChange: (theme: Theme) => void;
+  onStarred: () => void;
   onSettings: () => void;
-  onDelete: () => void;
   onReturnToTerminal: () => void;
 }
 
@@ -41,6 +42,7 @@ function presenceLabel(state: PresenceState, lastSeen: number | null): string {
 export function TopBar({
   peer,
   peerName,
+  typing,
   theme,
   searchOpen,
   searchQuery,
@@ -48,12 +50,13 @@ export function TopBar({
   onSearchChange,
   onToggleSearch,
   onToggleNotifications,
-  onToggleTheme,
+  onThemeChange,
+  onStarred,
   onSettings,
-  onDelete,
   onReturnToTerminal,
 }: TopBarProps) {
   const online = peer.connected && peer.state !== "OFFLINE";
+  const nextTheme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -67,7 +70,11 @@ export function TopBar({
           <div className="topbar__name">{peerName}</div>
           <div className={`topbar__status ${online ? "is-online" : "is-offline"}`}>
             <span className="topbar__dot" />
-            {peer.connected ? presenceLabel(peer.state, peer.lastSeen) : "Connecting…"}
+            {!peer.connected
+              ? "Connecting…"
+              : typing
+                ? <span className="topbar__typing">typing<i /><i /><i /></span>
+                : presenceLabel(peer.state, peer.lastSeen)}
           </div>
         </div>
       </div>
@@ -109,6 +116,15 @@ export function TopBar({
           <button
             type="button"
             className="topbar__icon-btn"
+            onClick={onStarred}
+            data-tip="Starred messages"
+            aria-label="Starred messages"
+          >
+            <Star size={18} />
+          </button>
+          <button
+            type="button"
+            className="topbar__icon-btn"
             onClick={onToggleNotifications}
             data-tip={notificationsEnabled ? "Disable notifications" : "Enable notifications"}
             aria-label={notificationsEnabled ? "Disable notifications" : "Enable notifications"}
@@ -119,11 +135,11 @@ export function TopBar({
           <button
             type="button"
             className="topbar__icon-btn"
-            onClick={onToggleTheme}
-            data-tip={theme === "dark" ? "Light theme" : "Dark theme"}
-            aria-label="Toggle theme"
+            onClick={() => onThemeChange(nextTheme)}
+            data-tip={`${nextTheme[0].toUpperCase()}${nextTheme.slice(1)} theme`}
+            aria-label={`Change to the ${nextTheme} theme`}
           >
-            {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+            <SunMoon size={18} />
           </button>
           <button
             type="button"
@@ -133,15 +149,6 @@ export function TopBar({
             aria-label="Settings"
           >
             <Settings size={18} />
-          </button>
-          <button
-            type="button"
-            className="topbar__icon-btn"
-            onClick={onDelete}
-            data-tip="Delete chat"
-            aria-label="Delete chat"
-          >
-            <Trash2 size={18} />
           </button>
           <button
             type="button"

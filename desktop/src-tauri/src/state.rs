@@ -7,13 +7,14 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use rusqlite::Connection;
 use tokio::sync::{mpsc, Notify};
 use zeroize::Zeroizing;
 
 use terminalchat_proto::{ClientFrame, PresenceState};
 
+use crate::attempts::Attempts;
 use crate::config::LoadedConfig;
+use crate::db::Store;
 use crate::error::{AppError, AppResult};
 use crate::settings::DeviceSettings;
 
@@ -22,11 +23,12 @@ use crate::settings::DeviceSettings;
 pub struct Session {
     pub username: String,
     pub peer_username: String,
-    pub db: Mutex<Connection>,
-    /// Local-storage encryption key (Argon2id of password + dbSalt).
-    pub db_key: Zeroizing<[u8; 32]>,
+    /// The database and its key (Argon2id of password + dbSalt).
+    pub db: Mutex<Store>,
     /// End-to-end conversation key (X25519 ECDH + HKDF-SHA256).
     pub conv_key: Zeroizing<[u8; 32]>,
+    /// The chat has been on screen since this login.
+    pub opened: AtomicBool,
 }
 
 /// Handle to the long-lived WebSocket client task.
@@ -60,6 +62,10 @@ pub struct AppState {
     /// Settings of this device (see settings.rs), cached so the hot path does
     /// not touch the disk.
     pub settings: Mutex<DeviceSettings>,
+    /// Wrong passwords in a row, and until when to wait.
+    pub attempts: Mutex<Attempts>,
+    /// Passwords are checked one after the other.
+    pub checking_password: tokio::sync::Mutex<()>,
     /// Whether the window has the keyboard focus. Without it nobody is reading,
     /// even if the chat is open.
     pub window_focused: AtomicBool,
@@ -83,6 +89,8 @@ impl AppState {
             presence: Mutex::new(PresenceState::TerminalOpen),
             peer_presence: Mutex::new(PresenceState::Offline),
             settings: Mutex::new(DeviceSettings::default()),
+            attempts: Mutex::new(Attempts::default()),
+            checking_password: tokio::sync::Mutex::new(()),
             window_focused: AtomicBool::new(false),
             relay_id: Mutex::new(None),
             config_ready: Notify::new(),

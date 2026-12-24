@@ -43,6 +43,17 @@ unlocks your private key and the key that encrypts your local database. Every
 login is verified by the app's core, which is what unlocks those - the UI never
 stores or checks the password itself.
 
+**Wrong passwords** cost time: after five in a row the login is closed for 30
+seconds, then for 1, 5 and 15 minutes. The count survives a restart. It stops
+someone who tries at your device; someone who copied the files is held back only by
+Argon2id and the strength of your password.
+
+**A new password**, set in Settings, encrypts your private key and all stored
+messages again with new keys. It counts for that device only. The key pair stays the
+same, so nothing changes for the other person. An app that was built with its
+configuration inside (`build:all`) still contains the files for the old password, and
+so does an old setup file: delete installers and setup files you no longer need.
+
 ## 3. Encrypted local storage
 
 - **Messages on disk:** before any message is written to the local database, it is
@@ -51,7 +62,7 @@ stores or checks the password itself.
   encrypted database.
 - **Your private key on disk:** stored in `identity.json` **encrypted with your
   password** (AES-256-GCM). Useless to anyone who copies the file.
-- **Small UI state** (theme, recent emoji, the notification toggle) is the only
+- **Small UI state** (look, recent emoji, the notification toggle) is the only
   thing stored outside the encrypted database - and it holds no password, message
   text, or keys.
 
@@ -60,6 +71,7 @@ stores or checks the password itself.
 | The relay **can** see | The relay **cannot** see |
 | --- | --- |
 | That two users are connected, and on how many devices | Your password |
+| That someone is typing | Reactions, pins and stars |
 | Who is online / last seen | Your private key |
 | Encrypted message blobs, ids, timestamps | The actual message text |
 | Which user (and device) a blob is addressed to | Anything decrypted |
@@ -82,11 +94,11 @@ A reply carries only the **id** of the message it answers, embedded inside the
 normal content and sealed with the same AES-256-GCM encryption. The relay still
 sees only ciphertext - the reply reference never leaves your device in the clear.
 
-## Edits and deletions
+## Edits, deletions, reactions and pins
 
-An edit or a deletion is a normal encrypted message whose content is an instruction,
-so the relay cannot tell it from text. An app accepts it only from the person who
-wrote the original message.
+Each of these is a normal encrypted message whose content is an instruction, so the
+relay cannot tell it from text. An app accepts an edit or a deletion only from the
+person who wrote the original message. A star never leaves your device.
 
 ## Setup and backup files
 

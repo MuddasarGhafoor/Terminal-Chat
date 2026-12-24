@@ -15,7 +15,40 @@ export type MessageStatus = (typeof STATUS)[keyof typeof STATUS];
 /** Presence states shared with the relay protocol (SCREAMING_SNAKE_CASE wire). */
 export type PresenceState = "OFFLINE" | "TERMINAL_OPEN" | "CHAT_ACTIVE";
 
-export type Theme = "light" | "dark";
+export type Theme = "light" | "dark" | "terminal";
+export const THEMES: readonly Theme[] = ["light", "dark", "terminal"];
+
+export type Accent = "green" | "blue" | "teal" | "purple" | "pink" | "orange";
+export const ACCENTS: readonly Accent[] = ["green", "blue", "teal", "purple", "pink", "orange"];
+
+/** Text sizes of the chat, with the factor each one stands for. */
+export const TEXT_SIZES = { small: 0.9, normal: 1, large: 1.15, huge: 1.35 } as const;
+export type TextSize = keyof typeof TEXT_SIZES;
+
+/** How the chat looks on one device. */
+export interface Look {
+  theme: Theme;
+  accent: Accent;
+  textSize: TextSize;
+}
+export const DEFAULT_LOOK: Look = { theme: "dark", accent: "green", textSize: "normal" };
+
+/** The value when it is one of the choices, or else the fallback. */
+export function oneOf<T extends string>(choices: readonly T[], value: unknown, fallback: T): T {
+  return choices.includes(value as T) ? (value as T) : fallback;
+}
+
+/** Offered first when reacting to a message. */
+export const QUICK_REACTIONS: readonly string[] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+/** Read a saved look; anything unknown becomes the default. */
+export function lookFrom(theme: unknown, accent: unknown, textSize: unknown): Look {
+  return {
+    theme: oneOf(THEMES, theme, DEFAULT_LOOK.theme),
+    accent: oneOf(ACCENTS, accent, DEFAULT_LOOK.accent),
+    textSize: oneOf(Object.keys(TEXT_SIZES) as TextSize[], textSize, DEFAULT_LOOK.textSize),
+  };
+}
 
 /** Direction of a message relative to the local device. */
 export type MessageDirection = "in" | "out";
@@ -32,6 +65,12 @@ export interface Message {
   edited: boolean;
   /** Deleted for both people; the content is empty. */
   deleted: boolean;
+  myReaction: string | null;
+  peerReaction: string | null;
+  /** Pinned for both people. */
+  pinned: boolean;
+  /** Starred on this device only. */
+  starred: boolean;
 }
 
 /** The peer's live status, shown in the top bar. */

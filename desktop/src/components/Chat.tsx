@@ -4,50 +4,71 @@
 // It owns the loaded part of the history (older pages come in on scrolling up)
 // and wires the backend event stream:
 //   tc:message        -> append a message
-//   tc:updated        -> replace an edited or deleted message
+//   tc:updated        -> replace a changed message (edit, reaction, pin, ...)
 //   tc:status         -> upgrade outgoing tick state
 //   tc:connection     -> reflect relay connectivity
 //   tc:peer-presence  -> update the peer's presence in the top bar
+//   tc:typing         -> show "typing" there for a moment
 //
 // A dropped connection never leaves chat: the backend reconnects by itself.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, on } from "../api";
 import { encodeReply, parseMessageContent } from "@shared/messageText";
-import type { ComposeTarget, LoginResult, Message, MessageStatus, PeerStatus, Theme } from "../types";
+import type {
+  ComposeTarget,
+  LoginResult,
+  Look,
+  Message,
+  MessageStatus,
+  PanicKey,
+  PeerStatus,
+} from "../types";
+import { useEscape } from "../hooks/useEscape";
 import { TopBar } from "./TopBar";
-import { MessageList } from "./MessageList";
+import { MessageList, type Unread } from "./MessageList";
 import { MessageMenu, type MenuPosition } from "./MessageMenu";
 import { Composer } from "./Composer";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { DeleteMessageDialog } from "./DeleteMessageDialog";
+import { EmojiPicker } from "./EmojiPicker";
+import { PinnedBar } from "./PinnedBar";
 import { SettingsDialog } from "./SettingsDialog";
+import { StarredDialog } from "./StarredDialog";
 
 const PAGE_SIZE = 60;
 /** Bigger steps while looking for one old message. */
 const JUMP_PAGE_SIZE = 500;
 const SEARCH_DELAY_MS = 200;
 const ERROR_MS = 6000;
+/** "typing" disappears this long after the last sign of it. */
+const TYPING_MS = 7000;
+/** As long as the animation of a new message. */
+const FRESH_MS = 400;
 
 interface ChatProps {
   session: LoginResult;
-  theme: Theme;
+  look: Look;
   autoLock: number;
   draftRef: React.MutableRefObject<string>;
-  onThemeChange: (theme: Theme) => void;
+  onLookChange: (look: Look) => void;
   onAutoLockChange: (minutes: number) => void;
+  onPanicKeyChange: (key: PanicKey) => void;
   onExit: () => void;
 }
 
-type Dialog = { kind: "settings" | "deleteChat" } | { kind: "deleteMessage"; message: Message };
+type Dialog =
+  | { kind: "settings" | "starred" | "deleteChat" }
+  | { kind: "deleteMessage" | "react"; message: Message };
 
 export function Chat({
   session,
-  theme,
+  look,
   autoLock,
   draftRef,
-  onThemeChange,
+  onLookChange,
   onAutoLockChange,
+  onPanicKeyChange,
   onExit,
 }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -66,7 +87,12 @@ export function Chat({
   // Goes up whenever stored messages change, so an open search runs again.
   const [revision, setRevision] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [menu, setMenu] = useState<{ message: Message; at: MenuPosition } | null>(null);
+  const [menu, setMenu] = useState<{ message: Message; at: MenuPosition; reactions: boolean } | null>(null);
+  const [pinned, setPinned] = useState<Message[]>([]);
+  // Goes up whenever the pinned messages may have changed.
+  const [pinRevision, setPinRevision] = useState(0);
+  const [unread, setUnread] = useState<Unread | null>(null);
+  const [typing, setTyping] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [target, setTarget] = useState<ComposeTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +103,8 @@ export function Chat({
   messagesRef.current = messages;
   const loadingOlder = useRef(false);
   const statuses = useRef(new Map<string, MessageStatus>());
+  const openedAt = useRef(Date.now());
+  const fresh = useRef(new Set<string>());
 
   const fail = useCallback((err: unknown) => setError(errorText(err)), []);
 
@@ -102,6 +130,10 @@ export function Chat({
   // Add by id (or replace), keeping the order of the backend.
   const upsert = useCallback((message: Message) => {
     const incoming = latest(message);
+    if (!messagesRef.current.some((m) => m.id === incoming.id)) {
+      fresh.current.add(incoming.id);
+      window.setTimeout(() => fresh.current.delete(incoming.id), FRESH_MS);
+    }
     setMessages((prev) => {
       const idx = prev.findIndex((m) => m.id === incoming.id);
       if (idx !== -1) {
@@ -116,33 +148,57 @@ export function Chat({
     setRevision((r) => r + 1);
   }, [latest]);
 
+  /** A message from the other person, or from another device of yours. */
+  const receive = useCallback((message: Message) => {
+    upsert(message);
+    if (message.direction === "out") return;
+    setTyping(false);
+    // Nobody saw it come in: either nobody is at the window, or it was written
+    // before the chat was opened and is only delivered now.
+    if (document.hasFocus() && message.timestamp >= openedAt.current) return;
+    setUnread((prev) => {
+      const list = messagesRef.current;
+      const first = list.find((m) => m.id === prev?.firstId);
+      return {
+        firstId: first && first.timestamp <= message.timestamp ? first.id : message.id,
+        lastId: message.id,
+      };
+    });
+  }, [upsert]);
+
   /** Show a changed message wherever it is on screen. */
   const replace = useCallback((message: Message) => {
     const changed = latest(message);
+    setPinRevision((r) => r + 1);
     const swap = (list: Message[]) => list.map((m) => (m.id === changed.id ? changed : m));
     setMessages(swap);
     setQuoted((prev) => (changed.id in prev ? { ...prev, [changed.id]: changed } : prev));
+    setTarget((prev) => (prev?.message.id === changed.id && changed.deleted ? null : prev));
     setRevision((r) => r + 1);
   }, [latest]);
 
-  const loadNewest = useCallback(async () => {
+  const loadNewest = useCallback(async (atLeast = 0) => {
     try {
-      const page = await api.listMessages(PAGE_SIZE);
+      const page = await api.listMessages(Math.max(PAGE_SIZE, atLeast));
       setMessages(page.messages.map(latest));
       setHasMore(page.hasMore);
       setQuoted({});
       setLoaded(true);
       setRevision((r) => r + 1);
+      setPinRevision((r) => r + 1);
+      return page.messages;
     } catch (err) {
       fail(err);
+      return [];
     }
   }, [fail, latest]);
 
   // Subscribe first, then load, so nothing that arrives in between is missed.
   useEffect(() => {
     let alive = true;
+    let typingTimer = 0;
     const subscriptions = Promise.all([
-      on.message(upsert),
+      on.message(receive),
       on.updated(replace),
       on.status(({ ids, status }) => {
         const changed = new Set(ids);
@@ -159,19 +215,51 @@ export function Chat({
       }),
       on.peerPresence(({ state, lastSeen }) => {
         setPeer((p) => ({ ...p, state, lastSeen: lastSeen ?? p.lastSeen }));
+        if (state !== "CHAT_ACTIVE") setTyping(false);
+      }),
+      on.typing(() => {
+        setTyping(true);
+        window.clearTimeout(typingTimer);
+        typingTimer = window.setTimeout(() => setTyping(false), TYPING_MS);
       }),
     ]);
     void subscriptions.then(() => {
       if (!alive) return;
-      void loadNewest();
+      // Enough to reach the first unread message, with a few before it.
+      void loadNewest(session.unreadCount + 20).then((list) => {
+        if (!alive) return;
+        const { firstUnreadId } = session;
+        if (firstUnreadId && list.some((m) => m.id === firstUnreadId)) {
+          setUnread({ firstId: firstUnreadId, lastId: list[list.length - 1].id });
+        }
+        api.chatOpened().catch(fail);
+      });
       api.getPeerStatus().then((status) => alive && setPeer(status), fail);
       api.getNotificationsEnabled().then((on) => alive && setNotificationsEnabled(on), fail);
     });
     return () => {
       alive = false;
+      window.clearTimeout(typingTimer);
       void subscriptions.then((fns) => fns.forEach((fn) => fn()));
     };
-  }, [upsert, replace, loadNewest, fail]);
+  }, [session, receive, replace, loadNewest, fail]);
+
+  // Leaving the window ends the current "New messages": what comes in from here
+  // on is new.
+  useEffect(() => {
+    const clear = () => setUnread(null);
+    window.addEventListener("blur", clear);
+    return () => window.removeEventListener("blur", clear);
+  }, []);
+
+  useEffect(() => {
+    if (!pinRevision) return;
+    let alive = true;
+    api.listPinned().then((found) => alive && setPinned(found), fail);
+    return () => {
+      alive = false;
+    };
+  }, [pinRevision, fail]);
 
   const loadOlder = useCallback(async () => {
     if (loadingOlder.current || !messagesRef.current.length) return;
@@ -276,6 +364,7 @@ export function Chat({
           replace(await api.editMessage(target.message.id, content));
         } else {
           upsert(await api.sendMessage(target ? encodeReply(target.message.id, text) : text));
+          setUnread(null);
         }
         setTarget(null);
         setError(null);
@@ -290,7 +379,17 @@ export function Chat({
 
   const handleReply = useCallback((message: Message) => setTarget({ kind: "reply", message }), []);
   const cancelTarget = useCallback(() => setTarget(null), []);
-  const openMenu = useCallback((message: Message, at: MenuPosition) => setMenu({ message, at }), []);
+  const openMenu = useCallback(
+    (message: Message, at: MenuPosition, reactions = false) => setMenu({ message, at, reactions }),
+    []
+  );
+  /** Run a command that changes a message, and show the result. */
+  const apply = useCallback((change: Promise<Message>) => change.then(replace, fail), [replace, fail]);
+  const react = useCallback(
+    (message: Message, emoji: string) => void apply(api.setReaction(message.id, emoji)),
+    [apply]
+  );
+  const sendTyping = useCallback(() => void api.sendTyping().catch(() => undefined), []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
   const openLink = useCallback((url: string) => void api.openLink(url).catch(fail), [fail]);
@@ -311,6 +410,7 @@ export function Chat({
         setMessages((prev) => prev.filter((m) => m.id !== message.id));
         setQuoted((prev) => ({ ...prev, [message.id]: null }));
         setRevision((r) => r + 1);
+        setPinRevision((r) => r + 1);
       }
       setTarget((t) => (t?.message.id === message.id ? null : t));
     } catch (err) {
@@ -330,17 +430,24 @@ export function Chat({
       <TopBar
         peer={peer}
         peerName={session.peerUsername}
-        theme={theme}
+        typing={typing}
+        theme={look.theme}
         searchOpen={searchOpen}
         searchQuery={searchQuery}
         notificationsEnabled={notificationsEnabled}
         onSearchChange={setSearchQuery}
         onToggleSearch={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
         onToggleNotifications={toggleNotifications}
-        onToggleTheme={() => onThemeChange(theme === "dark" ? "light" : "dark")}
+        onThemeChange={(theme) => onLookChange({ ...look, theme })}
+        onStarred={() => setDialog({ kind: "starred" })}
         onSettings={() => setDialog({ kind: "settings" })}
-        onDelete={() => setDialog({ kind: "deleteChat" })}
         onReturnToTerminal={onExit}
+      />
+
+      <PinnedBar
+        messages={pinned}
+        onShow={(id) => void jumpToMessage(id)}
+        onUnpin={(message) => void apply(api.setPinned(message.id, false))}
       />
 
       {/* Search results are a different list, so they start with a fresh
@@ -352,22 +459,26 @@ export function Chat({
         searchQuery={results ? query : ""}
         loaded={loaded}
         hasMore={hasMore && !results}
+        unread={results ? null : unread}
+        fresh={fresh.current}
         peerName={session.peerUsername}
         flashId={flashId}
         onLoadOlder={loadOlder}
         onReply={handleReply}
         onMenu={openMenu}
+        onReact={react}
         onJumpToMessage={jumpToMessage}
         onOpenLink={openLink}
       />
 
       <Composer
         onSubmit={handleSubmit}
-        theme={theme}
+        theme={look.theme}
         peerName={session.peerUsername}
         target={target}
         onCancelTarget={cancelTarget}
         draftRef={draftRef}
+        onTyping={sendTyping}
         error={error}
       />
 
@@ -375,11 +486,16 @@ export function Chat({
         <MessageMenu
           message={menu.message}
           at={menu.at}
+          reactionsOnly={menu.reactions}
           onClose={closeMenu}
+          onReact={(emoji) => react(menu.message, emoji)}
+          onMoreReactions={() => setDialog({ kind: "react", message: menu.message })}
           onShowInChat={results ? () => void jumpToMessage(menu.message.id) : null}
           onReply={() => handleReply(menu.message)}
           onCopy={() => copy(menu.message)}
           onEdit={() => setTarget({ kind: "edit", message: menu.message })}
+          onPin={() => void apply(api.setPinned(menu.message.id, !menu.message.pinned))}
+          onStar={() => void apply(api.setStarred(menu.message.id, !menu.message.starred))}
           onDelete={() => setDialog({ kind: "deleteMessage", message: menu.message })}
         />
       )}
@@ -392,11 +508,38 @@ export function Chat({
         />
       )}
 
+      {dialog?.kind === "react" && (
+        <EmojiDialog
+          theme={look.theme}
+          onPick={(emoji) => {
+            closeDialog();
+            react(dialog.message, emoji);
+          }}
+          onClose={closeDialog}
+        />
+      )}
+
+      {dialog?.kind === "starred" && (
+        <StarredDialog
+          peerName={session.peerUsername}
+          onShow={(id) => {
+            closeDialog();
+            void jumpToMessage(id);
+          }}
+          onUnstar={(message) => apply(api.setStarred(message.id, false))}
+          onClose={closeDialog}
+        />
+      )}
+
       {dialog?.kind === "settings" && (
         <SettingsDialog
+          look={look}
           autoLock={autoLock}
+          onLookChange={onLookChange}
           onAutoLockChange={onAutoLockChange}
-          onRestored={loadNewest}
+          onPanicKeyChange={onPanicKeyChange}
+          onDeleteChat={() => setDialog({ kind: "deleteChat" })}
+          onRestored={() => void loadNewest()}
           onClose={closeDialog}
         />
       )}
@@ -411,6 +554,30 @@ export function Chat({
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** All emoji, to react with one of them. */
+function EmojiDialog({
+  theme,
+  onPick,
+  onClose,
+}: {
+  theme: Look["theme"];
+  onPick: (emoji: string) => void;
+  onClose: () => void;
+}) {
+  useEscape(onClose);
+  return (
+    <div
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="React"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <EmojiPicker onPick={onPick} theme={theme} />
     </div>
   );
 }

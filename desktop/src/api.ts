@@ -12,6 +12,7 @@ import type {
   Message,
   MessagePage,
   NewAccounts,
+  PanicKey,
   PeerPresenceEvent,
   PeerStatus,
   PresenceState,
@@ -21,8 +22,16 @@ import type {
 export const api = {
   getBootstrap: () => invoke<Bootstrap>("get_bootstrap"),
 
-  login: (username: string, password: string) =>
-    invoke<LoginResult>("login", { username, password }),
+  login: (password: string) => invoke<LoginResult>("login", { password }),
+
+  /** The chat listens for events; what is waiting can come in. */
+  chatOpened: () => invoke<void>("chat_opened"),
+
+  /** Seconds until the next password can be tried. */
+  loginWait: () => invoke<number>("login_wait"),
+
+  changePassword: (current: string, next: string) =>
+    invoke<void>("change_password", { current, new: next }),
 
   /** The newest messages, or the ones before `before`. */
   listMessages: (limit: number, before?: Message) =>
@@ -45,6 +54,19 @@ export const api = {
   deleteMessage: (id: string, forEveryone: boolean) =>
     invoke<Message | null>("delete_message", { id, forEveryone }),
 
+  /** An empty emoji takes the reaction back. */
+  setReaction: (id: string, emoji: string) => invoke<Message>("set_reaction", { id, emoji }),
+
+  setPinned: (id: string, pinned: boolean) => invoke<Message>("set_pinned", { id, pinned }),
+
+  setStarred: (id: string, starred: boolean) => invoke<Message>("set_starred", { id, starred }),
+
+  listPinned: () => invoke<Message[]>("list_marked", { pinned: true }),
+
+  listStarred: () => invoke<Message[]>("list_marked", { pinned: false }),
+
+  sendTyping: () => invoke<void>("send_typing"),
+
   setPresence: (presence: PresenceState) => invoke<void>("set_presence", { presence }),
 
   getPeerStatus: () => invoke<PeerStatus>("get_peer_status"),
@@ -65,6 +87,10 @@ export const api = {
   setCloseToTray: (enabled: boolean) => invoke<void>("set_close_to_tray", { enabled }),
 
   setStartWithSystem: (enabled: boolean) => invoke<void>("set_start_with_system", { enabled }),
+
+  setPanicKey: (key: PanicKey) => invoke<void>("set_panic_key", { key }),
+
+  panicHide: () => invoke<void>("panic_hide"),
 
   openLink: (url: string) => invoke<void>("open_link", { url }),
 
@@ -102,16 +128,17 @@ export const events = {
   STATUS: "tc:status",
   CONNECTION: "tc:connection",
   PEER_PRESENCE: "tc:peer-presence",
+  TYPING: "tc:typing",
 } as const;
 
 export const on = {
   toggleMode: (cb: () => void): Promise<UnlistenFn> =>
     listen(events.TOGGLE_MODE, () => cb()),
 
-  /** The window was closed to the tray. */
+  /** The window was closed to the tray, or the panic key was pressed. */
   lock: (cb: () => void): Promise<UnlistenFn> => listen(events.LOCK, () => cb()),
 
-  /** A stored message was edited or deleted. */
+  /** A stored message was edited, deleted, reacted to or pinned. */
   updated: (cb: (msg: Message) => void): Promise<UnlistenFn> =>
     listen<Message>(events.UPDATED, (e) => cb(e.payload)),
 
@@ -126,4 +153,7 @@ export const on = {
 
   peerPresence: (cb: (evt: PeerPresenceEvent) => void): Promise<UnlistenFn> =>
     listen<PeerPresenceEvent>(events.PEER_PRESENCE, (e) => cb(e.payload)),
+
+  /** The other person is typing right now. */
+  typing: (cb: () => void): Promise<UnlistenFn> => listen(events.TYPING, () => cb()),
 };

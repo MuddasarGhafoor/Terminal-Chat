@@ -1,6 +1,6 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
-import {Check, SendHorizontal, Smile, X} from 'lucide-react-native';
+import {Bold, Check, Code, Italic, SendHorizontal, Smile, SquareCode, Type, X} from 'lucide-react-native';
 import {parseMessageContent, replyPreview} from '@shared/messageText';
 import type {Message} from '@shared/types';
 import type {ThemeColors} from '../theme/theme';
@@ -19,17 +19,40 @@ interface Props {
   onCancelTarget: () => void;
   /** Unsent text, which outlives this component while the chat is locked. */
   draftRef: React.MutableRefObject<string>;
+  /** Called now and then while typing. */
+  onTyping: () => void;
   error: string | null;
   /** Send or save; false means it failed and the text must stay. */
   onSubmit: (text: string) => Promise<boolean>;
 }
 
 const MAX_CHARS = 8000;
+/** Tell the other person about typing at most this often. */
+const TYPING_EVERY_MS = 5000;
 
-export function Composer({colors, peerName, target, onCancelTarget, draftRef, error, onSubmit}: Props) {
+/** Marks around the selected text, see parseFormatting in shared/messageText. */
+const FORMATS = [
+  {label: 'Bold', icon: Bold, before: '*', after: '*'},
+  {label: 'Italic', icon: Italic, before: '_', after: '_'},
+  {label: 'Code', icon: Code, before: '`', after: '`'},
+  {label: 'Code block', icon: SquareCode, before: '```\n', after: '\n```'},
+];
+
+export function Composer({
+  colors,
+  peerName,
+  target,
+  onCancelTarget,
+  draftRef,
+  onTyping,
+  error,
+  onSubmit,
+}: Props) {
   const [text, setText] = useState(draftRef.current);
   const [busy, setBusy] = useState(false);
-  const [showEmoji, setShowEmoji] = useState(false);
+  const [panel, setPanel] = useState<'emoji' | 'format' | null>(null);
+  const [selection, setSelection] = useState({start: 0, end: 0});
+  const typingSentAt = useRef(0);
 
   const editing = target?.kind === 'edit' ? target.message : null;
 
@@ -47,6 +70,10 @@ export function Composer({colors, peerName, target, onCancelTarget, draftRef, er
     const next = value.slice(0, MAX_CHARS);
     setText(next);
     if (!editing) draftRef.current = next;
+    if (next.trim() && Date.now() - typingSentAt.current > TYPING_EVERY_MS) {
+      typingSentAt.current = Date.now();
+      onTyping();
+    }
   };
 
   const submit = async () => {
@@ -56,7 +83,9 @@ export function Composer({colors, peerName, target, onCancelTarget, draftRef, er
     const done = await onSubmit(trimmed);
     setBusy(false);
     if (!done) return;
-    setShowEmoji(false);
+    setPanel(null);
+    // The next text is news again.
+    typingSentAt.current = 0;
     // After an edit the draft returns by itself.
     if (!editing) type('');
   };
@@ -65,9 +94,31 @@ export function Composer({colors, peerName, target, onCancelTarget, draftRef, er
     type(text + emoji);
   };
 
+  const applyFormat = (before: string, after: string) => {
+    const start = Math.min(selection.start, text.length);
+    const end = Math.min(selection.end, text.length);
+    type(text.slice(0, start) + before + text.slice(start, end) + after + text.slice(end));
+  };
+
+  const toggle = (which: 'emoji' | 'format') => setPanel(open => (open === which ? null : which));
+
   return (
     <View style={{backgroundColor: colors.bgPanel, borderTopColor: colors.border, borderTopWidth: 1}}>
-      {showEmoji && <EmojiPicker colors={colors} onPick={insertEmoji} />}
+      {panel === 'emoji' && <EmojiPicker colors={colors} onPick={insertEmoji} />}
+      {panel === 'format' && (
+        <View style={[styles.formats, {borderBottomColor: colors.border}]}>
+          {FORMATS.map(({label, icon: Icon, before, after}) => (
+            <Pressable
+              key={label}
+              style={styles.format}
+              onPress={() => applyFormat(before, after)}
+              accessibilityLabel={label}>
+              <Icon size={19} color={colors.fgDim} />
+              <Text style={[styles.formatLabel, {color: colors.fgDim}]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
 
       {error && <Text style={[styles.error, {color: colors.danger}]}>{error}</Text>}
 
@@ -94,21 +145,33 @@ export function Composer({colors, peerName, target, onCancelTarget, draftRef, er
       <View style={styles.row}>
         <Pressable
           style={styles.iconBtn}
-          onPress={() => setShowEmoji(s => !s)}
-          hitSlop={8}
+          onPress={() => toggle('emoji')}
           accessibilityLabel="Emoji picker">
-          <Smile size={24} color={showEmoji ? colors.fg : colors.fgDim} />
+          <Smile size={24} color={panel === 'emoji' ? colors.fg : colors.fgDim} />
+        </Pressable>
+        <Pressable style={styles.iconBtn} onPress={() => toggle('format')} accessibilityLabel="Format text">
+          <Type size={20} color={panel === 'format' ? colors.fg : colors.fgDim} />
         </Pressable>
 
         <TextInput
-          style={[styles.input, {backgroundColor: colors.bgElevated, color: colors.fg, borderColor: colors.border}]}
+          style={[
+            styles.input,
+            {
+              backgroundColor: colors.bgElevated,
+              color: colors.fg,
+              borderColor: colors.border,
+              fontFamily: colors.font,
+              fontSize: 15 * colors.scale,
+            },
+          ]}
           placeholder="Type your message here…"
           placeholderTextColor={colors.fgFaint}
           value={text}
           onChangeText={type}
           multiline
           maxLength={MAX_CHARS}
-          onFocus={() => setShowEmoji(false)}
+          onSelectionChange={e => setSelection(e.nativeEvent.selection)}
+          onFocus={() => setPanel(open => (open === 'emoji' ? null : open))}
         />
 
         <Pressable
@@ -136,7 +199,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconBtn: {
-    width: 40,
+    width: 34,
     height: 40,
     alignItems: 'center',
     justifyContent: 'center',
@@ -151,7 +214,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 9,
     paddingBottom: 9,
-    fontSize: 15,
   },
   sendBtn: {
     width: 44,
@@ -159,6 +221,19 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  formats: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+  },
+  format: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 3,
+    paddingVertical: 8,
+  },
+  formatLabel: {
+    fontSize: 11.5,
   },
   error: {
     fontSize: 13,

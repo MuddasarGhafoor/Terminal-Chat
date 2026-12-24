@@ -1,7 +1,7 @@
 // Types of the Rust IPC surface (src-tauri/src/commands.rs), plus the message
 // types shared with the mobile app.
 
-import type { Message, MessageStatus, PresenceState, Theme } from "@shared/types";
+import type { Message, MessageStatus, PresenceState } from "@shared/types";
 
 export * from "@shared/types";
 
@@ -17,7 +17,12 @@ export interface Bootstrap {
 export interface LoginResult {
   username: string;
   peerUsername: string;
-  theme: Theme | null;
+  theme: string | null;
+  accent: string | null;
+  textSize: string | null;
+  /** The first message that came in since the chat was last open. */
+  firstUnreadId: string | null;
+  unreadCount: number;
   peerPresence: PresenceState;
   connected: boolean;
 }
@@ -28,10 +33,15 @@ export interface MessagePage {
   hasMore: boolean;
 }
 
+/** The key that hides everything at once, by its `KeyboardEvent.key` name. */
+export type PanicKey = "Off" | "F6" | "F7" | "F8" | "F9" | "Pause";
+
 export interface DeviceOptions {
   closeToTray: boolean;
   startWithSystem: boolean;
+  panicKey: PanicKey;
 }
+
 
 export interface NewAccounts {
   username: string;

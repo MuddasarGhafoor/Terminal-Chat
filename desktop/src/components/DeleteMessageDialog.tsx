@@ -1,6 +1,6 @@
 // Delete one message: only on this computer, or for both people.
 
-import { useEffect } from "react";
+import { useEscape } from "../hooks/useEscape";
 import type { Message } from "../types";
 
 interface DeleteMessageDialogProps {
@@ -10,13 +10,7 @@ interface DeleteMessageDialogProps {
 }
 
 export function DeleteMessageDialog({ message, onDelete, onClose }: DeleteMessageDialogProps) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   const forEveryone = message.direction === "out" && !message.deleted;
 

@@ -11,6 +11,7 @@ import {open, type DB} from '@op-engineering/op-sqlite';
 import {isControl, parseChange} from '@shared/messageText';
 import {STATUS, type Message, type MessageStatus} from '@shared/types';
 
+import type {IdentityFile} from './config';
 import {aeadDecrypt, aeadEncrypt, dbAad} from './crypto';
 import {bytesToUtf8, concatBytes, utf8ToBytes} from '../lib/encoding';
 
@@ -50,19 +51,36 @@ CREATE TABLE IF NOT EXISTS settings (
 
 // Columns added after the first release: [name, definition].
 const ADDED_COLUMNS = [
-  ['kind', 'INTEGER NOT NULL DEFAULT 0'], // 1 = an edit or deletion, not shown
-  ['target_id', 'TEXT'], // edits / deletions: the message they change
+  ['kind', 'INTEGER NOT NULL DEFAULT 0'], // 1 = a change to a message, not shown
+  ['target_id', 'TEXT'], // changes: the message they are about
   ['edited_at', 'INTEGER'],
   ['deleted', 'INTEGER NOT NULL DEFAULT 0'],
   ['needs_send', 'INTEGER NOT NULL DEFAULT 0'], // outgoing: not on the relay yet
+  ['reactions', 'BLOB'], // sealed like `content`, see `Reactions`
+  ['pinned', 'INTEGER NOT NULL DEFAULT 0'],
+  ['pin_changed_at', 'INTEGER NOT NULL DEFAULT 0'],
+  ['starred', 'INTEGER NOT NULL DEFAULT 0'], // only on this device
 ] as const;
+
+/**
+ * Who reacted with what, and when. Taking a reaction back leaves an empty one,
+ * so an older reaction that arrives late cannot bring it back.
+ */
+type Reactions = Record<string, [emoji: string, at: number]>;
+
+/** Setting with the identity under a changed password, see `changeKey`. */
+const IDENTITY_SETTING = 'identity';
+
+const SET_SETTING =
+  'INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value';
 
 const DELETED_FOR_ALL = 1;
 // Deleted on this device only. The empty row stays, so a message the relay
 // delivers again does not come back.
 const DELETED_HERE = 2;
 
-const MESSAGE_COLUMNS = 'id, sender, content, created_at, status, edited_at, deleted';
+const MESSAGE_COLUMNS =
+  'id, sender, content, created_at, status, edited_at, deleted, reactions, pinned, starred';
 
 export interface NewMessage {
   id: string;
@@ -80,6 +98,11 @@ function conversationId(userA: string, userB: string): string {
   return `${lo}:${hi}`;
 }
 
+/** Reactions are sealed like the text, but cannot be mistaken for it. */
+const reactionsId = (id: string) => `${id}|reactions`;
+
+const toBytes = (blob: unknown) => new Uint8Array(blob as ArrayBuffer);
+
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
     return bytes.buffer as ArrayBuffer;
@@ -90,17 +113,16 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 /** Owns the encrypted database for one authenticated session. */
 export class MessageStore {
   private db: DB;
-  private dbKey: Uint8Array;
+  /** Nothing can be read or written before `unlock`. */
+  private dbKey: Uint8Array = new Uint8Array(0);
   private localUsername: string;
 
-  private constructor(db: DB, dbKey: Uint8Array, localUsername: string) {
+  private constructor(db: DB, localUsername: string) {
     this.db = db;
-    this.dbKey = dbKey;
     this.localUsername = localUsername;
   }
 
   static async open(params: {
-    dbKey: Uint8Array;
     localUsername: string;
     peerUsername: string;
     localPublic: string;
@@ -117,10 +139,14 @@ export class MessageStore {
         await db.execute(`${trimmed};`);
       }
     }
-    const store = new MessageStore(db, params.dbKey, params.localUsername);
+    const store = new MessageStore(db, params.localUsername);
     await store.addMissingColumns();
     await store.seed(params.peerUsername, params.localPublic, params.peerPublic);
     return store;
+  }
+
+  unlock(dbKey: Uint8Array): void {
+    this.dbKey = dbKey;
   }
 
   private async addMissingColumns(): Promise<void> {
@@ -156,10 +182,6 @@ export class MessageStore {
     );
   }
 
-  private seal(id: string, plaintext: string): Uint8Array {
-    const {nonce, ciphertext} = aeadEncrypt(this.dbKey, utf8ToBytes(plaintext), dbAad(id));
-    return concatBytes(nonce, ciphertext);
-  }
 
   private unseal(id: string, blob: Uint8Array): string {
     if (blob.length < 13) {
@@ -170,13 +192,52 @@ export class MessageStore {
     return bytesToUtf8(aeadDecrypt(this.dbKey, nonce, ciphertext, dbAad(id)));
   }
 
-  private sealed(id: string, plaintext: string): ArrayBuffer {
-    return toArrayBuffer(this.seal(id, plaintext));
+  private sealed(id: string, plaintext: string, key = this.dbKey): ArrayBuffer {
+    const {nonce, ciphertext} = aeadEncrypt(key, utf8ToBytes(plaintext), dbAad(id));
+    return toArrayBuffer(concatBytes(nonce, ciphertext));
+  }
+
+  private openReactions(id: string, blob: unknown): Reactions {
+    return blob == null ? {} : JSON.parse(this.unseal(reactionsId(id), toBytes(blob)));
+  }
+
+  /** The identity under a changed password; null when it was never changed. */
+  async changedIdentity(): Promise<IdentityFile | null> {
+    const saved = await this.getSetting(IDENTITY_SETTING);
+    return saved === null ? null : (JSON.parse(saved) as IdentityFile);
   }
 
   /**
-   * Insert a message (idempotent by id) and apply it if it is an edit or a
-   * deletion. Returns false if it already existed.
+   * Seal everything under a new key. The identity that belongs to it is saved in
+   * the same transaction, so the two can never disagree.
+   */
+  async changeKey(newKey: Uint8Array, identity: IdentityFile): Promise<void> {
+    const rows = (await this.db.execute('SELECT id, content, reactions FROM messages')).rows ?? [];
+    const updates: Array<[string, any[]]> = [];
+    for (const row of rows) {
+      const id = row.id as string;
+      try {
+        const content = this.sealed(id, this.unseal(id, toBytes(row.content)), newKey);
+        const reactions =
+          row.reactions == null
+            ? null
+            : this.sealed(reactionsId(id), JSON.stringify(this.openReactions(id, row.reactions)), newKey);
+        updates.push(['UPDATE messages SET content = ?, reactions = ? WHERE id = ?', [content, reactions, id]]);
+      } catch {
+        // It could not be shown before either.
+      }
+    }
+    updates.push([SET_SETTING, [IDENTITY_SETTING, JSON.stringify(identity)]]);
+    await this.db.executeBatch(updates);
+    this.dbKey = newKey;
+    // Overwrite what is left of the old rows. The change itself is done.
+    await this.db.execute('PRAGMA wal_checkpoint(TRUNCATE);').catch(() => undefined);
+    await this.db.execute('VACUUM;').catch(() => undefined);
+  }
+
+  /**
+   * Insert a message (idempotent by id) and apply it if it is a change to
+   * another one. Returns false if it already existed.
    */
   async insertMessage(m: NewMessage): Promise<boolean> {
     const control = isControl(m.content);
@@ -207,32 +268,61 @@ export class MessageStore {
     return true;
   }
 
-  /** Apply one edit or deletion. Only the author of a message can change it. */
+  /**
+   * Apply one change. Only the author of a message can edit or delete it; both
+   * people can react and pin.
+   */
   private async applyChange(sender: string, createdAt: number, content: string): Promise<void> {
     const change = parseChange(content);
     if (!change) return;
     const {targetId} = change;
-    if (change.content !== null) {
-      await this.db.execute(
-        `UPDATE messages SET content = ?, edited_at = ?
-         WHERE id = ? AND sender = ? AND kind = 0 AND deleted = 0 AND COALESCE(edited_at, 0) <= ?`,
-        [this.sealed(targetId, change.content), createdAt, targetId, sender, createdAt],
-      );
-      return;
+    switch (change.kind) {
+      case 'edit':
+        await this.db.execute(
+          `UPDATE messages SET content = ?, edited_at = ?
+           WHERE id = ? AND sender = ? AND kind = 0 AND deleted = 0 AND COALESCE(edited_at, 0) <= ?`,
+          [this.sealed(targetId, change.content), createdAt, targetId, sender, createdAt],
+        );
+        return;
+      case 'delete':
+        await this.db.execute(
+          `UPDATE messages SET content = ?, deleted = ?, edited_at = NULL,
+                               reactions = NULL, pinned = 0, starred = 0
+           WHERE id = ? AND sender = ? AND kind = 0 AND deleted = 0`,
+          [this.sealed(targetId, ''), DELETED_FOR_ALL, targetId, sender],
+        );
+        // The old text also lives in earlier edits of this message.
+        await this.db.execute(
+          'DELETE FROM messages WHERE target_id = ? AND sender = ? AND kind = 1 AND created_at < ?',
+          [targetId, sender, createdAt],
+        );
+        return;
+      case 'react': {
+        const found = await this.db.execute(
+          'SELECT reactions FROM messages WHERE id = ? AND kind = 0 AND deleted = 0',
+          [targetId],
+        );
+        const row = found.rows?.[0];
+        if (!row) return;
+        const reactions = this.openReactions(targetId, row.reactions);
+        if ((reactions[sender]?.[1] ?? 0) > createdAt) return;
+        reactions[sender] = [change.emoji, createdAt];
+        await this.db.execute('UPDATE messages SET reactions = ? WHERE id = ?', [
+          this.sealed(reactionsId(targetId), JSON.stringify(reactions)),
+          targetId,
+        ]);
+        return;
+      }
+      case 'pin':
+        await this.db.execute(
+          `UPDATE messages SET pinned = ?, pin_changed_at = ?
+           WHERE id = ? AND kind = 0 AND deleted = 0 AND pin_changed_at <= ?`,
+          [change.pinned ? 1 : 0, createdAt, targetId, createdAt],
+        );
     }
-    await this.db.execute(
-      `UPDATE messages SET content = ?, deleted = ?, edited_at = NULL
-       WHERE id = ? AND sender = ? AND kind = 0 AND deleted = 0`,
-      [this.sealed(targetId, ''), DELETED_FOR_ALL, targetId, sender],
-    );
-    // The old text also lives in earlier edits of this message.
-    await this.db.execute(
-      'DELETE FROM messages WHERE target_id = ? AND sender = ? AND kind = 1 AND created_at < ?',
-      [targetId, sender, createdAt],
-    );
   }
 
-  /** Apply edits and deletions that arrived before the message itself. */
+  /** Apply changes that arrived before the message itself. */
   private async applyWaitingChanges(id: string): Promise<void> {
     const result = await this.db.execute(
       `SELECT id, sender, content, created_at FROM messages
@@ -240,7 +330,7 @@ export class MessageStore {
       [id],
     );
     for (const row of result.rows ?? []) {
-      const content = this.unseal(row.id as string, new Uint8Array(row.content as ArrayBuffer));
+      const content = this.unseal(row.id as string, toBytes(row.content));
       await this.applyChange(row.sender as string, row.created_at as number, content);
     }
   }
@@ -248,11 +338,29 @@ export class MessageStore {
   /** Hide a message on this device only. */
   async deleteHere(id: string): Promise<void> {
     await this.db.execute(
-      `UPDATE messages SET content = ?, deleted = ?, edited_at = NULL, needs_send = 0, read_acked = 1
+      `UPDATE messages SET content = ?, deleted = ?, edited_at = NULL, needs_send = 0, read_acked = 1,
+                           reactions = NULL, pinned = 0, starred = 0
        WHERE id = ? AND kind = 0`,
       [this.sealed(id, ''), DELETED_HERE, id],
     );
     await this.db.execute('DELETE FROM messages WHERE target_id = ? AND kind = 1 AND needs_send = 0', [id]);
+  }
+
+  /** Star a message, or take the star away. Nobody else sees it. */
+  async setStarred(id: string, starred: boolean): Promise<void> {
+    await this.db.execute('UPDATE messages SET starred = ? WHERE id = ? AND kind = 0 AND deleted = 0', [
+      starred ? 1 : 0,
+      id,
+    ]);
+  }
+
+  /** The pinned messages, the last one pinned first. */
+  async listPinned(): Promise<Message[]> {
+    const result = await this.db.execute(
+      `SELECT ${MESSAGE_COLUMNS} FROM messages WHERE kind = 0 AND deleted = 0 AND pinned = 1
+       ORDER BY pin_changed_at DESC, id DESC`,
+    );
+    return this.toMessages(result.rows ?? []);
   }
 
   /** Decrypt rows for display. One damaged row must not sink the history. */
@@ -261,14 +369,20 @@ export class MessageStore {
     for (const row of rows) {
       const id = row.id as string;
       try {
+        const reactions = this.openReactions(id, row.reactions);
+        const peer = Object.keys(reactions).find(who => who !== this.localUsername);
         messages.push({
           id,
           direction: row.sender === this.localUsername ? 'out' : 'in',
-          content: this.unseal(id, new Uint8Array(row.content as ArrayBuffer)),
+          content: this.unseal(id, toBytes(row.content)),
           timestamp: row.created_at as number,
           status: row.status as MessageStatus,
           edited: row.edited_at != null,
           deleted: row.deleted === DELETED_FOR_ALL,
+          myReaction: reactions[this.localUsername]?.[0] || null,
+          peerReaction: (peer && reactions[peer][0]) || null,
+          pinned: row.pinned === 1,
+          starred: row.starred === 1,
         });
       } catch {
         // skip undecryptable
@@ -340,7 +454,7 @@ export class MessageStore {
       try {
         out.push({
           id,
-          content: this.unseal(id, new Uint8Array(row.content as ArrayBuffer)),
+          content: this.unseal(id, toBytes(row.content)),
           createdAt: row.created_at as number,
         });
       } catch {
@@ -359,7 +473,7 @@ export class MessageStore {
   /** Incoming messages that have not had a read receipt sent yet. */
   async unackedIncomingIds(): Promise<string[]> {
     const result = await this.db.execute(
-      'SELECT id FROM messages WHERE recipient = ? AND read_acked = 0 AND kind = 0 ORDER BY created_at ASC',
+      'SELECT id FROM messages WHERE recipient = ? AND read_acked = 0 AND kind = 0 ORDER BY created_at ASC, id ASC',
       [this.localUsername],
     );
     return (result.rows ?? []).map((row: any) => row.id as string);
@@ -384,10 +498,7 @@ export class MessageStore {
   }
 
   async setSetting(key: string, value: string): Promise<void> {
-    await this.db.execute(
-      'INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-      [key, value],
-    );
+    await this.db.execute(SET_SETTING, [key, value]);
   }
 
   close(): void {

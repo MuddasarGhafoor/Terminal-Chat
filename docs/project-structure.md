@@ -73,16 +73,18 @@ desktop/
         ├── commands.rs    #   the IPC surface the frontend calls (login, send_message, …)
         ├── config.rs      #   loads app.config.json + identity.json (env → bundled → OS dir)
         ├── crypto.rs      #   Argon2id · X25519 · HKDF · AES-256-GCM (unit-tested)
+        ├── account.rs     #   changing the password
+        ├── attempts.rs    #   waiting times after wrong passwords
         ├── db.rs          #   encrypted SQLite schema + queries (content sealed before write)
         ├── ws_client.rs   #   relay WebSocket client: connect/backoff, fan-out, receipts, acks
         ├── device.rs      #   stable per-install device id (for store-and-forward)
-        ├── control.rs     #   edits and deletions inside the encrypted content
+        ├── control.rs     #   edits, deletions, reactions and pins inside the encrypted content
         ├── setup.rs       #   first-run setup (create both accounts / read a setup file)
         ├── backup.rs      #   encrypted backup file
         ├── window.rs      #   show/hide the window, tray icon
         ├── settings.rs    #   settings of this device
         ├── notifications.rs#  content-free notifications
-        ├── shortcut.rs    #   global Ctrl+Shift+Space ×3 detection (+ in-window fallback)
+        ├── shortcut.rs    #   global Ctrl+Shift+Space ×3 detection (+ in-window fallback), panic key
         ├── state.rs       #   in-memory app state (session, relay handle, presence, prefs)
         └── error.rs       #   error types
 ```
@@ -118,7 +120,8 @@ mobile/
     │   ├── db.ts          #     op-sqlite, same schema + sealing as desktop db.rs
     │   ├── relay.ts       #     relay WebSocket client - mirrors ws_client.rs
     │   ├── notifications.ts#     content-free local notifications + Bell toggle
-    │   └── prefs.ts       #     local device prefs (theme, notify)
+    │   ├── attempts.ts    #     waiting times after wrong passwords
+    │   └── prefs.ts       #     local device prefs (look, notify)
     ├── components/        #   Terminal, AuthPrompt, Chat, TopBar, MessageList, … (mirror desktop)
     ├── lib/               #   encoding, rand, format, terminalFeed, emojiData
     ├── theme/             #   colors ported 1:1 from the desktop stylesheet
@@ -143,7 +146,8 @@ change here affects desktop, mobile, and the relay at once.**
 ```
 shared/            # TypeScript, imported by BOTH desktop (@shared alias) and mobile
 ├── protocol.ts    #   wire frames (Hello, Message, ReadAck, presence, …)
-├── messageText.ts #   reply/edit/delete/emoji/link parsing (identical on both clients)
+├── messageText.ts #   reply/change/emoji/link/formatting parsing (identical on both clients)
+├── shell.ts       #   the pretend shell of the terminal
 ├── types.ts       #   shared types
 └── index.ts       #   re-exports
 

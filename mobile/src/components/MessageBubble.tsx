@@ -1,8 +1,8 @@
 import React from 'react';
 import {Linking, Pressable, StyleSheet, Text, View} from 'react-native';
-import {analyzeEmoji, parseMessageContent, replyPreview, tokenizeLinks} from '@shared/messageText';
-import type {Message} from '@shared/types';
-import type {ThemeColors} from '../theme/theme';
+import {analyzeEmoji, parseFormatting, parseMessageContent, replyPreview, type TextSpan} from '@shared/messageText';
+import {STATUS, type Message} from '@shared/types';
+import {FONT_MONO, TERMINAL, type ThemeColors} from '../theme/theme';
 import {formatTime} from '../lib/format';
 import {MessageTicks} from './MessageTicks';
 
@@ -14,6 +14,8 @@ interface Props {
   flash: boolean;
   resolveOriginal: (id: string) => Message | undefined;
   onMenu: (message: Message) => void;
+  /** An empty emoji takes the reaction back. */
+  onReact: (message: Message, emoji: string) => void;
   onJumpToMessage: (id: string) => void;
 }
 
@@ -49,6 +51,18 @@ function highlight(text: string, query: string, keyBase: string): React.ReactNod
   return parts;
 }
 
+/** Runs of text that flow together; a code block is a part of its own. */
+function splitBlocks(spans: TextSpan[]): TextSpan[][] {
+  const parts: TextSpan[][] = [];
+  for (const span of spans) {
+    if (!span.text) continue;
+    const last = parts[parts.length - 1];
+    if (!last || span.block || last[0].block) parts.push([span]);
+    else last.push(span);
+  }
+  return parts;
+}
+
 export function MessageBubble({
   colors,
   message,
@@ -57,6 +71,7 @@ export function MessageBubble({
   flash,
   resolveOriginal,
   onMenu,
+  onReact,
   onJumpToMessage,
 }: Props) {
   const isOut = message.direction === 'out';
@@ -65,9 +80,14 @@ export function MessageBubble({
   const emojiOnly = !message.deleted && emoji.emojiOnly && emoji.count <= 6;
 
   const linkColor = isOut ? colors.linkOut : colors.tickRead;
-  const bubbleColor = isOut ? colors.bubbleOut : colors.bubbleIn;
-  const textColor = isOut ? colors.bubbleOutFg : colors.bubbleInFg;
-  const metaColor = colors.fgFaint;
+  const metaColor = isOut && !emojiOnly ? colors.bubbleOutDim : colors.fgFaint;
+  const codeBackground = colors.terminal ? '#151d27' : 'rgba(0, 0, 0, 0.16)';
+  const textStyle = {
+    color: isOut ? colors.bubbleOutFg : colors.bubbleInFg,
+    fontFamily: colors.font,
+    fontSize: 15 * colors.scale,
+    lineHeight: 20 * colors.scale,
+  };
 
   // Reply quote (if this message answers another).
   let quote: {name: string; text: string; available: boolean} | null = null;
@@ -84,69 +104,156 @@ export function MessageBubble({
     }
   }
 
-  const renderBody = () => {
-    if (message.deleted) {
-      return <Text style={[styles.bodyText, styles.deleted, {color: textColor}]}>Message deleted</Text>;
-    }
-    if (emojiOnly) {
-      return <Text style={{fontSize: emojiFontSize(emoji.count), lineHeight: emojiFontSize(emoji.count) * 1.15}}>{body}</Text>;
-    }
-    const tokens = tokenizeLinks(body);
+  const time = [
+    message.pinned && 'pinned',
+    message.starred && '★',
+    message.edited && !message.deleted && 'edited',
+    formatTime(message.timestamp),
+  ]
+    .filter(Boolean)
+    .join('  ');
+  const hasTicks = isOut && !message.deleted;
+
+  // The time lies in the corner. Invisible text of the same width at the end of
+  // the message keeps the place free, so it sits beside a short last line.
+  const spacer = (
+    <Text style={styles.spacer}>
+      {`   ${time}${hasTicks ? '  ' + '✓'.repeat(Math.max(1, message.status)) : ''}`.replace(/ /g, '\u00a0')}
+    </Text>
+  );
+  const author = colors.terminal && (
+    <Text style={{color: isOut ? colors.accent : TERMINAL.cyan}}>{isOut ? 'you' : peerName}&gt; </Text>
+  );
+
+  const renderSpan = (span: TextSpan, key: number) => {
+    const {href} = span;
     return (
-      <Text style={[styles.bodyText, {color: textColor}]}>
-        {tokens.map((tok, i) =>
-          tok.type === 'link' ? (
-            <Text
-              key={i}
-              style={{color: linkColor, textDecorationLine: 'underline'}}
-              onPress={() => Linking.openURL(tok.href ?? tok.value).catch(() => undefined)}>
-              {highlight(tok.value, query, `l${i}`)}
-            </Text>
-          ) : (
-            <Text key={i}>{highlight(tok.value, query, `t${i}`)}</Text>
-          ),
-        )}
+      <Text
+        key={key}
+        style={[
+          span.bold && styles.bold,
+          span.italic && styles.italic,
+          span.code && {fontFamily: FONT_MONO, backgroundColor: codeBackground},
+          href ? {color: linkColor, textDecorationLine: 'underline'} : null,
+        ]}
+        onPress={href ? () => void Linking.openURL(href).catch(() => undefined) : undefined}>
+        {highlight(span.text, query, `s${key}`)}
       </Text>
     );
   };
 
-  return (
-    <View style={[styles.row, isOut ? styles.rowOut : styles.rowIn]}>
-      <Pressable
-        onLongPress={() => onMenu(message)}
-        delayLongPress={250}
-        style={[
-          styles.bubble,
-          emojiOnly
-            ? styles.bubbleEmoji
-            : {backgroundColor: bubbleColor},
-          isOut ? styles.bubbleOut : styles.bubbleIn,
-          flash && {borderColor: colors.accent, borderWidth: 2},
-        ]}>
-        {quote && (
-          <Pressable
-            disabled={!quote.available}
-            onPress={() => quote?.available && onJumpToMessage(replyToId!)}
-            style={[styles.quote, {borderLeftColor: colors.accent, backgroundColor: 'rgba(0,0,0,0.16)'}]}>
-            {quote.name.length > 0 && (
-              <Text style={[styles.quoteName, {color: isOut ? colors.linkOut : colors.accent}]}>{quote.name}</Text>
-            )}
-            <Text style={[styles.quoteText, {color: metaColor}]} numberOfLines={1}>
-              {quote.text}
+  const renderBody = () => {
+    if (message.deleted) {
+      return (
+        <Text style={[textStyle, styles.deleted]}>
+          {author}Message deleted{spacer}
+        </Text>
+      );
+    }
+    if (emojiOnly) {
+      const size = (colors.terminal ? 24 : emojiFontSize(emoji.count)) * colors.scale;
+      return (
+        <Text style={textStyle}>
+          {author}
+          <Text style={{fontSize: size, lineHeight: size * 1.2}}>{body}</Text>
+          {colors.terminal && spacer}
+        </Text>
+      );
+    }
+    const parts = splitBlocks(parseFormatting(body));
+    return parts.map((part, i) =>
+      part[0].block ? (
+        <React.Fragment key={i}>
+          {i === 0 && author && <Text style={textStyle}>{author}</Text>}
+          <View style={[styles.block, {backgroundColor: codeBackground}]}>
+            <Text style={[textStyle, {fontFamily: FONT_MONO, fontSize: textStyle.fontSize * 0.88}]}>
+              {highlight(part[0].text, query, `b${i}`)}
             </Text>
-          </Pressable>
-        )}
+          </View>
+          {i === parts.length - 1 && <Text style={styles.metaLine}> </Text>}
+        </React.Fragment>
+      ) : (
+        <Text key={i} style={textStyle}>
+          {i === 0 && author}
+          {part.map(renderSpan)}
+          {i === parts.length - 1 && spacer}
+        </Text>
+      ),
+    );
+  };
 
-        {renderBody()}
+  const {myReaction: mine, peerReaction: theirs} = message;
+  const chip = (emojiChar: string, own: boolean, text: string) => (
+    <Pressable
+      hitSlop={6}
+      onPress={() => onReact(message, own ? '' : emojiChar)}
+      style={[
+        styles.chip,
+        {backgroundColor: colors.bgElevated, borderColor: own ? colors.accent : colors.border},
+      ]}>
+      <Text style={[styles.chipText, {color: colors.fg}]}>{text}</Text>
+    </Pressable>
+  );
 
-        <View style={styles.meta}>
-          {message.edited && !message.deleted && (
-            <Text style={[styles.time, {color: metaColor}]}>edited</Text>
+  return (
+    <View style={[styles.row, isOut && !colors.terminal ? styles.rowOut : styles.rowIn]}>
+      <View style={[styles.column, colors.terminal && styles.columnWide]}>
+        <Pressable
+          onLongPress={() => onMenu(message)}
+          delayLongPress={250}
+          style={[
+            styles.bubble,
+            emojiOnly || colors.terminal
+              ? styles.bubblePlain
+              : {backgroundColor: isOut ? colors.bubbleOut : colors.bubbleIn},
+            isOut ? styles.bubbleOut : styles.bubbleIn,
+            flash && {borderColor: colors.accent, borderWidth: 2},
+          ]}>
+          {quote && (
+            <Pressable
+              disabled={!quote.available}
+              onPress={() => quote?.available && onJumpToMessage(replyToId!)}
+              style={[
+                styles.quote,
+                {borderLeftColor: colors.accent},
+                !colors.terminal && {backgroundColor: 'rgba(0,0,0,0.16)'},
+              ]}>
+              {quote.name.length > 0 && (
+                <Text style={[styles.quoteName, {color: isOut ? colors.linkOut : colors.accent}]}>{quote.name}</Text>
+              )}
+              <Text style={[styles.quoteText, {color: metaColor}]} numberOfLines={1}>
+                {quote.text}
+              </Text>
+            </Pressable>
           )}
-          <Text style={[styles.time, {color: metaColor}]}>{formatTime(message.timestamp)}</Text>
-          {isOut && !message.deleted && <MessageTicks status={message.status} color={metaColor} readColor={colors.tickRead} />}
-        </View>
-      </Pressable>
+
+          {renderBody()}
+
+          <View style={emojiOnly && !colors.terminal ? styles.meta : [styles.meta, styles.metaCorner]}>
+            <Text style={[styles.time, {color: metaColor}]}>{time}</Text>
+            {hasTicks && (
+              <MessageTicks
+                status={message.status ?? STATUS.PENDING}
+                color={metaColor}
+                readColor={colors.tickRead}
+              />
+            )}
+          </View>
+        </Pressable>
+
+        {(mine || theirs) && (
+          <View style={[styles.reactions, isOut && !colors.terminal && styles.reactionsOut]}>
+            {mine && mine === theirs ? (
+              chip(mine, true, `${mine} 2`)
+            ) : (
+              <>
+                {theirs && chip(theirs, false, theirs)}
+                {mine && chip(mine, true, mine)}
+              </>
+            )}
+          </View>
+        )}
+      </View>
     </View>
   );
 }
@@ -159,8 +266,9 @@ const styles = StyleSheet.create({
   },
   rowOut: {justifyContent: 'flex-end'},
   rowIn: {justifyContent: 'flex-start'},
+  column: {maxWidth: '82%'},
+  columnWide: {maxWidth: '100%'},
   bubble: {
-    maxWidth: '82%',
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingTop: 7,
@@ -168,25 +276,41 @@ const styles = StyleSheet.create({
   },
   bubbleIn: {borderTopLeftRadius: 3},
   bubbleOut: {borderTopRightRadius: 3},
-  bubbleEmoji: {
+  bubblePlain: {
     backgroundColor: 'transparent',
     paddingHorizontal: 4,
     paddingVertical: 2,
   },
-  bodyText: {
-    fontSize: 15,
-    lineHeight: 20,
-  },
+  bold: {fontWeight: '700'},
+  italic: {fontStyle: 'italic'},
   deleted: {
     fontStyle: 'italic',
     opacity: 0.7,
   },
+  block: {
+    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    marginVertical: 4,
+  },
+  /** Room for the time below a code block. */
+  metaLine: {
+    fontSize: 11,
+  },
+  spacer: {
+    fontSize: 11,
+    color: 'transparent',
+  },
   meta: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    alignSelf: 'flex-end',
     gap: 5,
-    marginTop: 2,
+  },
+  metaCorner: {
+    position: 'absolute',
+    right: 9,
+    bottom: 5,
   },
   time: {
     fontSize: 11,
@@ -208,5 +332,24 @@ const styles = StyleSheet.create({
   },
   quoteText: {
     fontSize: 12.5,
+  },
+  reactions: {
+    flexDirection: 'row',
+    gap: 4,
+    marginTop: -5,
+    marginLeft: 8,
+  },
+  reactionsOut: {
+    alignSelf: 'flex-end',
+    marginRight: 8,
+  },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 11,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+  },
+  chipText: {
+    fontSize: 13,
   },
 });

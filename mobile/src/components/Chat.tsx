@@ -1,32 +1,44 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
+import {AppState, StyleSheet, View} from 'react-native';
 import {encodeReply, parseMessageContent} from '@shared/messageText';
-import type {Message, MessageStatus, PeerStatus, PresenceState, Theme} from '@shared/types';
-import {core, MessageError} from '../core/session';
+import type {Look, Message, MessageStatus, PeerStatus, PresenceState} from '@shared/types';
+import {core, errorText} from '../core/session';
 import type {ThemeColors} from '../theme/theme';
 import {TopBar} from './TopBar';
-import {MessageList} from './MessageList';
+import {MessageList, type Unread} from './MessageList';
 import {Composer, type ComposeTarget} from './Composer';
 import {DeleteChatDialog} from './DeleteChatDialog';
 import {MessageMenu} from './MessageMenu';
+import {PinnedBar} from './PinnedBar';
+import {SettingsDialog} from './SettingsDialog';
+import {StarredDialog} from './StarredDialog';
 
 const ERROR_MS = 6000;
+/** "typing" disappears this long after the last sign of it. */
+const TYPING_MS = 7000;
+/** As long as the animation of a new message. */
+const FRESH_MS = 400;
 
 interface Props {
   colors: ThemeColors;
-  theme: Theme;
+  look: Look;
   peerName: string;
+  /** The first message that came in since the chat was last open. */
+  firstUnreadId: string | null;
   draftRef: React.MutableRefObject<string>;
-  onToggleTheme: () => void;
+  onLookChange: (look: Look) => void;
   onExit: () => void;
 }
 
-export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}: Props) {
+export function Chat({colors, look, peerName, firstUnreadId, draftRef, onLookChange, onExit}: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [peer, setPeer] = useState<PeerStatus>(core.getPeerStatus());
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showDelete, setShowDelete] = useState(false);
+  const [dialog, setDialog] = useState<'settings' | 'starred' | 'deleteChat' | null>(null);
+  const [pinned, setPinned] = useState<Message[]>([]);
+  const [typing, setTyping] = useState(false);
+  const [unread, setUnread] = useState<Unread | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(core.getNotificationsEnabled());
   const [target, setTarget] = useState<ComposeTarget | null>(null);
   const [menuFor, setMenuFor] = useState<Message | null>(null);
@@ -36,6 +48,11 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
   // Ticks can arrive before the call that returns their message does, so the
   // newest known status always wins.
   const statuses = useRef(new Map<string, MessageStatus>());
+  const fresh = useRef(new Set<string>());
+  const openedAt = useRef(Date.now());
+  // The newest list for async code, without stale closures.
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
 
   const latest = useCallback((m: Message): Message => {
     const status = statuses.current.get(m.id);
@@ -43,7 +60,7 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
   }, []);
 
   const fail = useCallback((err: unknown) => {
-    setError(err instanceof MessageError ? err.message : 'Something went wrong.');
+    setError(errorText(err));
   }, []);
 
   useEffect(() => {
@@ -54,6 +71,10 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
 
   const upsert = useCallback((message: Message) => {
     const incoming = latest(message);
+    if (!messagesRef.current.some(m => m.id === incoming.id)) {
+      fresh.current.add(incoming.id);
+      setTimeout(() => fresh.current.delete(incoming.id), FRESH_MS);
+    }
     setMessages(prev => {
       const idx = prev.findIndex(m => m.id === incoming.id);
       if (idx !== -1) {
@@ -67,28 +88,68 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
     });
   }, [latest]);
 
+  const receive = useCallback((message: Message) => {
+    upsert(message);
+    if (message.direction === 'out') return;
+    setTyping(false);
+    // Nobody saw it come in: the app is not on screen, or it was written before
+    // the chat was opened and is only delivered now.
+    if (AppState.currentState === 'active' && message.timestamp >= openedAt.current) return;
+    setUnread(prev => {
+      const first = messagesRef.current.find(m => m.id === prev?.firstId);
+      return {
+        firstId: first && first.timestamp <= message.timestamp ? first.id : message.id,
+        lastId: message.id,
+      };
+    });
+  }, [upsert]);
+
+  const loadPinned = useCallback(() => {
+    core.listPinned().then(setPinned, fail);
+  }, [fail]);
+
   /** Show a changed message, if it is on screen. */
   const replace = useCallback((message: Message) => {
     const changed = latest(message);
+    loadPinned();
     setMessages(prev => prev.map(m => (m.id === changed.id ? changed : m)));
-  }, [latest]);
+  }, [latest, loadPinned]);
 
   // Initial load + presence refresh.
   useEffect(() => {
     let alive = true;
-    core.listMessages().then(msgs => {
-      if (alive) setMessages(msgs.map(latest));
-    }, fail);
+    core
+      .listMessages()
+      .then(msgs => {
+        if (!alive) return undefined;
+        setMessages(msgs.map(latest));
+        if (firstUnreadId && msgs.some(m => m.id === firstUnreadId)) {
+          setUnread({firstId: firstUnreadId, lastId: msgs[msgs.length - 1].id});
+        }
+        loadPinned();
+        return core.chatOpened();
+      })
+      .catch(fail);
     setPeer(core.getPeerStatus());
     return () => {
       alive = false;
     };
-  }, [latest, fail]);
+  }, [latest, loadPinned, fail, firstUnreadId]);
+
+  // Leaving the app ends the current "New messages": what comes in from here on
+  // is new.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background') setUnread(null);
+    });
+    return () => subscription.remove();
+  }, []);
 
   // Subscribe to core events for the lifetime of the chat view.
   useEffect(() => {
+    let typingTimer = setTimeout(() => undefined, 0);
     const unsub = [
-      core.on('message', upsert),
+      core.on('message', receive),
       core.on('updated', replace),
       core.on('status', ({ids, status}: {ids: string[]; status: MessageStatus}) => {
         for (const id of ids) {
@@ -101,12 +162,19 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
       }),
       core.on('peerPresence', ({state, lastSeen}: {state: PresenceState; lastSeen: number | null}) => {
         setPeer(p => ({...p, state, lastSeen: lastSeen ?? p.lastSeen}));
+        if (state !== 'CHAT_ACTIVE') setTyping(false);
+      }),
+      core.on('typing', () => {
+        setTyping(true);
+        clearTimeout(typingTimer);
+        typingTimer = setTimeout(() => setTyping(false), TYPING_MS);
       }),
     ];
     return () => {
+      clearTimeout(typingTimer);
       for (const off of unsub) off();
     };
-  }, [upsert, replace, latest]);
+  }, [receive, replace, latest]);
 
   useEffect(
     () => () => {
@@ -125,6 +193,7 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
           replace(await core.editMessage(target.message.id, content));
         } else {
           upsert(await core.sendMessage(target ? encodeReply(target.message.id, text) : text));
+          setUnread(null);
         }
         setTarget(null);
         setError(null);
@@ -137,6 +206,13 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
     [target, upsert, replace, fail],
   );
 
+  /** Run something that changes a message, and show the result. */
+  const apply = useCallback((change: Promise<Message>) => change.then(replace, fail), [replace, fail]);
+  const react = useCallback(
+    (message: Message, emoji: string) => void apply(core.setReaction(message.id, emoji)),
+    [apply],
+  );
+
   const deleteMessage = async (message: Message, forEveryone: boolean) => {
     try {
       const left = await core.deleteMessage(message.id, forEveryone);
@@ -144,6 +220,7 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
         replace(left);
       } else {
         setMessages(prev => prev.filter(m => m.id !== message.id));
+        loadPinned();
       }
       setTarget(t => (t?.message.id === message.id ? null : t));
     } catch (err) {
@@ -191,16 +268,23 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
         colors={colors}
         peer={peer}
         peerName={peerName}
-        theme={theme}
+        typing={typing}
         searchOpen={searchOpen}
         searchQuery={searchQuery}
         notificationsEnabled={notificationsEnabled}
         onSearchChange={setSearchQuery}
         onToggleSearch={toggleSearch}
         onToggleNotifications={toggleNotifications}
-        onToggleTheme={onToggleTheme}
-        onDelete={() => setShowDelete(true)}
+        onStarred={() => setDialog('starred')}
+        onSettings={() => setDialog('settings')}
         onReturnToTerminal={onExit}
+      />
+
+      <PinnedBar
+        colors={colors}
+        messages={pinned}
+        onShow={jumpToMessage}
+        onUnpin={message => void apply(core.setPinned(message.id, false))}
       />
 
       <MessageList
@@ -209,7 +293,10 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
         query={searchQuery}
         peerName={peerName}
         flashId={flashId}
+        unread={searchQuery.trim() ? null : unread}
+        fresh={fresh.current}
         onMenu={setMenuFor}
+        onReact={react}
         onJumpToMessage={jumpToMessage}
       />
 
@@ -219,6 +306,7 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
         target={target}
         onCancelTarget={() => setTarget(null)}
         draftRef={draftRef}
+        onTyping={() => core.sendTyping()}
         error={error}
         onSubmit={handleSubmit}
       />
@@ -228,21 +316,49 @@ export function Chat({colors, theme, peerName, draftRef, onToggleTheme, onExit}:
           colors={colors}
           message={menuFor}
           onClose={() => setMenuFor(null)}
+          onReact={emoji => react(menuFor, emoji)}
+          onPin={() => void apply(core.setPinned(menuFor.id, !menuFor.pinned))}
+          onStar={() => void apply(core.setStarred(menuFor.id, !menuFor.starred))}
           onReply={() => setTarget({kind: 'reply', message: menuFor})}
           onEdit={() => setTarget({kind: 'edit', message: menuFor})}
           onDelete={forEveryone => void deleteMessage(menuFor, forEveryone)}
         />
       )}
 
-      {showDelete && (
+      {dialog === 'settings' && (
+        <SettingsDialog
+          colors={colors}
+          look={look}
+          onLookChange={onLookChange}
+          onDeleteChat={() => setDialog('deleteChat')}
+          onClose={() => setDialog(null)}
+        />
+      )}
+
+      {dialog === 'starred' && (
+        <StarredDialog
+          colors={colors}
+          peerName={peerName}
+          messages={messages.filter(m => m.starred).reverse()}
+          onShow={id => {
+            setDialog(null);
+            jumpToMessage(id);
+          }}
+          onUnstar={message => void apply(core.setStarred(message.id, false))}
+          onClose={() => setDialog(null)}
+        />
+      )}
+
+      {dialog === 'deleteChat' && (
         <DeleteChatDialog
           colors={colors}
-          onClose={() => setShowDelete(false)}
+          onClose={() => setDialog(null)}
           onConfirm={password => core.deleteChat(password)}
           onDeleted={() => {
             setMessages([]);
+            setPinned([]);
             setTarget(null);
-            setShowDelete(false);
+            setDialog(null);
           }}
         />
       )}

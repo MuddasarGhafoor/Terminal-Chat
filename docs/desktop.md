@@ -32,16 +32,18 @@ presence, the secret chord).
 | `lib.rs` | Wires plugins, state, the shortcut, and the relay task together at startup. |
 | `config.rs` | Loads and validates `app.config.json` + `identity.json`; resolves which config directory to use. |
 | `crypto.rs` | Argon2id, X25519 ECDH, HKDF-SHA256, AES-256-GCM (with unit tests). |
+| `account.rs` | Changing the password: new identity and database key in one step. |
+| `attempts.rs` | Waiting times after wrong passwords. |
 | `db.rs` | The encrypted SQLite schema and queries (content is sealed before it is written). |
 | `ws_client.rs` | The relay WebSocket client: reconnect/backoff, fan-out/echo handling, receipts, storing acks. |
 | `device.rs` | The stable per-install device id used for store-and-forward. |
-| `control.rs` | Edits and deletions, which travel inside the encrypted content. |
+| `control.rs` | Edits, deletions, reactions and pins, which travel inside the encrypted content. |
 | `setup.rs` | First-run setup: creates both accounts or reads a setup file. |
 | `backup.rs` | The encrypted backup file. |
 | `window.rs` | Showing and hiding the window, and the tray icon. |
-| `settings.rs` | Settings of this device (notifications, close to tray). |
+| `settings.rs` | Settings of this device (notifications, close to tray, panic key). |
 | `notifications.rs` | Content-free notifications. |
-| `shortcut.rs` | Global Ctrl+Shift+Space×3 detection (with an in-window fallback). |
+| `shortcut.rs` | Global Ctrl+Shift+Space×3 detection (with an in-window fallback) and the panic key. |
 | `commands.rs` | The IPC command surface the frontend calls. |
 | `state.rs` | In-memory app state (session, relay handle, presence, device id, device settings). |
 
@@ -51,10 +53,11 @@ The UI is a small **state machine** with three modes - `terminal` → `auth` →
 `chat` - in `src/App.tsx`. Key pieces: `Terminal.tsx` (boot animation + idle
 feed), `AuthPrompt.tsx` (login), `Chat.tsx` (the live message list and wiring),
 `TopBar.tsx` (peer presence + actions + search), `MessageList.tsx` and
-`MessageBubble.tsx`, `MessageMenu.tsx`, `Composer.tsx`, `SettingsDialog.tsx`, and
-`Setup.tsx` (first run). The reply/emoji/link logic comes from the
-shared `messageText` module, imported via the `@shared` alias, so it is identical
-to mobile.
+`MessageBubble.tsx`, `MessageMenu.tsx`, `PinnedBar.tsx`, `StarredDialog.tsx`,
+`Composer.tsx`, `SettingsDialog.tsx` with one file per section, and `Setup.tsx`
+(first run). The reply/emoji/link/formatting logic (`messageText`) and the pretend
+shell of the terminal (`shell`) are shared modules, imported via the `@shared`
+alias, so they are identical to mobile.
 
 ## How an install knows which user it is
 
@@ -83,7 +86,7 @@ testing.
 
 At runtime the app keeps, in the OS per-app data directory: the encrypted SQLite
 database (one per user), the device id, and a small non-secret settings file
-(notifications, close to tray). Window size and position are remembered across launches.
+(notifications, close to tray, panic key, wrong passwords in a row). Window size and position are remembered across launches.
 Nothing readable is written anywhere without your password.
 
 ## Requirements (summary)

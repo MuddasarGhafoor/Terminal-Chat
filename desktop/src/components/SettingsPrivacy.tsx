@@ -1,0 +1,204 @@
+// Settings: hiding the chat, the password, and deleting everything.
+
+import { useEffect, useState } from "react";
+import { api, errorText } from "../api";
+import type { DeviceOptions, PanicKey } from "../types";
+
+interface SettingsPrivacyProps {
+  autoLock: number;
+  onAutoLockChange: (minutes: number) => void;
+  onPanicKeyChange: (key: PanicKey) => void;
+  onDeleteChat: () => void;
+  onBusy: (busy: boolean) => void;
+}
+
+const AUTO_LOCK_CHOICES = [1, 2, 5, 10, 15, 30, 60];
+const PANIC_KEYS: PanicKey[] = ["F6", "F7", "F8", "F9", "Pause"];
+
+export function SettingsPrivacy(props: SettingsPrivacyProps) {
+  const [options, setOptions] = useState<DeviceOptions | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.getDeviceOptions().then(setOptions, (err) => setError(errorText(err)));
+  }, []);
+
+  const change = async (command: Promise<void>) => {
+    setError(null);
+    try {
+      await command;
+      setOptions(await api.getDeviceOptions());
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  if (changing) {
+    return (
+      <ChangePassword
+        onBusy={props.onBusy}
+        onDone={(done) => {
+          setChanging(false);
+          setResult(done ? "The password was changed." : null);
+        }}
+      />
+    );
+  }
+
+  return (
+    <>
+      <label className="setting">
+        <span>Return to the terminal when not used</span>
+        <select
+          className="setting__select"
+          value={props.autoLock}
+          onChange={(e) => props.onAutoLockChange(Number(e.target.value))}
+        >
+          <option value={0}>Never</option>
+          {AUTO_LOCK_CHOICES.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {minutes === 1 ? "After 1 minute" : `After ${minutes} minutes`}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="setting">
+        <span>
+          Panic key
+          <span className="setting__hint">One press hides the chat and the window.</span>
+        </span>
+        <select
+          className="setting__select"
+          value={options?.panicKey ?? "Off"}
+          disabled={!options}
+          onChange={(e) => {
+            const key = e.target.value as PanicKey;
+            props.onPanicKeyChange(key);
+            void change(api.setPanicKey(key));
+          }}
+        >
+          <option value="Off">Off</option>
+          {PANIC_KEYS.map((key) => (
+            <option key={key} value={key}>
+              {key}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="setting">
+        <span>Keep running in the tray when the window is closed</span>
+        <input
+          type="checkbox"
+          checked={options?.closeToTray ?? false}
+          disabled={!options}
+          onChange={(e) => void change(api.setCloseToTray(e.target.checked))}
+        />
+      </label>
+
+      <label className="setting">
+        <span>Start with Windows, in the tray</span>
+        <input
+          type="checkbox"
+          checked={options?.startWithSystem ?? false}
+          disabled={!options}
+          onChange={(e) => void change(api.setStartWithSystem(e.target.checked))}
+        />
+      </label>
+
+      <div className="setting">
+        <span>Password</span>
+        <button
+          type="button"
+          className="btn btn--ghost"
+          onClick={() => {
+            setResult(null);
+            setChanging(true);
+          }}
+        >
+          Change password
+        </button>
+      </div>
+
+      <div className="setting">
+        <span>
+          Chat on this computer
+          <span className="setting__hint">The other person keeps their copy.</span>
+        </span>
+        <button type="button" className="btn btn--danger-outline" onClick={props.onDeleteChat}>
+          Delete chat
+        </button>
+      </div>
+
+      {result && <div className="modal__result">{result}</div>}
+      {error && <div className="modal__error">{error}</div>}
+    </>
+  );
+}
+
+function ChangePassword({ onDone, onBusy }: { onDone: (changed: boolean) => void; onBusy: (busy: boolean) => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (next !== repeat) {
+      setError("The new passwords are not the same.");
+      return;
+    }
+    setBusy(true);
+    onBusy(true);
+    setError(null);
+    try {
+      await api.changePassword(current, next);
+      onDone(true);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    } finally {
+      onBusy(false);
+    }
+  };
+
+  const field = (label: string, value: string, change: (value: string) => void, autoFocus = false) => (
+    <input
+      className="modal__input"
+      type="password"
+      placeholder={label}
+      aria-label={label}
+      autoComplete="off"
+      autoFocus={autoFocus}
+      value={value}
+      onChange={(e) => change(e.target.value)}
+      disabled={busy}
+    />
+  );
+
+  return (
+    <form className="settings__form" onSubmit={submit}>
+      <p className="modal__body">
+        The new password counts on this computer only. Your phone and the backups you saved so far keep the old
+        one. A forgotten password cannot be recovered.
+      </p>
+      {field("Current password", current, setCurrent, true)}
+      {field("New password (at least 10 characters)", next, setNext)}
+      {field("New password again", repeat, setRepeat)}
+      {error && <div className="modal__error">{error}</div>}
+      <div className="modal__row">
+        <button type="button" className="btn btn--ghost" onClick={() => onDone(false)} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn--primary" disabled={busy || !current || !next || !repeat}>
+          {busy ? "Working…" : "Change password"}
+        </button>
+      </div>
+    </form>
+  );
+}

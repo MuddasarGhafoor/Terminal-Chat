@@ -1,6 +1,8 @@
 //! TerminalChat application library: wires plugins, state, the global
 //! shortcut, the relay WebSocket task and the IPC command surface together.
 
+mod account;
+mod attempts;
 mod backup;
 mod commands;
 mod config;
@@ -73,13 +75,21 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap,
             commands::login,
+            commands::login_wait,
+            commands::change_password,
             commands::list_messages,
             commands::get_messages,
             commands::search_messages,
             commands::send_message,
             commands::edit_message,
             commands::delete_message,
+            commands::set_reaction,
+            commands::set_pinned,
+            commands::set_starred,
+            commands::list_marked,
+            commands::send_typing,
             commands::set_presence,
+            commands::chat_opened,
             commands::get_peer_status,
             commands::delete_chat,
             commands::get_setting,
@@ -89,6 +99,8 @@ pub fn run() {
             commands::get_device_options,
             commands::set_close_to_tray,
             commands::set_start_with_system,
+            commands::set_panic_key,
+            commands::panic_hide,
             commands::open_link,
             commands::show_saved_file,
             commands::export_backup,
@@ -120,6 +132,7 @@ pub fn run() {
 
             // Settings of this device, which also apply before login.
             *app.state::<AppState>().settings.lock().expect("state lock") = settings::load(&handle);
+            *app.state::<AppState>().attempts.lock().expect("state lock") = attempts::load(&handle);
 
             // Resolve this install's stable device id (created on first run).
             let device_id = device::load_or_create(&handle);

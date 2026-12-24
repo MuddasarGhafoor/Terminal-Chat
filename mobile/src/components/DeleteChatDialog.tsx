@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
+import {errorText} from '../core/session';
 import type {ThemeColors} from '../theme/theme';
 
 interface Props {
@@ -26,8 +27,8 @@ export function DeleteChatDialog({colors, onClose, onConfirm, onDeleted}: Props)
       await onConfirm(password);
       setPassword('');
       onDeleted();
-    } catch {
-      setError('Authentication failed.');
+    } catch (err) {
+      setError(errorText(err));
       setPassword('');
       setBusy(false);
     }

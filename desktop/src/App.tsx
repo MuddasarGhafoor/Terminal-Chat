@@ -8,8 +8,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, on } from "./api";
 import { useIdle } from "./hooks/useIdle";
+import { usePanicKey } from "./hooks/usePanicKey";
 import { useToggleShortcut } from "./hooks/useToggleShortcut";
-import type { Bootstrap, LoginResult, Theme } from "./types";
+import {
+  DEFAULT_LOOK,
+  lookFrom,
+  TEXT_SIZES,
+  type Bootstrap,
+  type LoginResult,
+  type Look,
+  type PanicKey,
+} from "./types";
 import { Terminal } from "./components/Terminal";
 import { AuthPrompt } from "./components/AuthPrompt";
 import { Chat } from "./components/Chat";
@@ -23,7 +32,8 @@ export function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [mode, setMode] = useState<Mode>("terminal");
   const [session, setSession] = useState<LoginResult | null>(null);
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [look, setLook] = useState<Look>(DEFAULT_LOOK);
+  const [panicKey, setPanicKey] = useState<PanicKey>("Off");
   const [autoLock, setAutoLock] = useState(DEFAULT_AUTO_LOCK_MINUTES);
   const [showSetup, setShowSetup] = useState(false);
 
@@ -54,10 +64,13 @@ export function App() {
     void loadBootstrap();
   }, [loadBootstrap]);
 
-  // Apply the theme to the document root.
+  // Apply the look to the document root.
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    const root = document.documentElement;
+    root.dataset.theme = look.theme;
+    root.dataset.accent = look.accent;
+    root.style.setProperty("--text-scale", String(TEXT_SIZES[look.textSize]));
+  }, [look]);
 
   // Report presence to the backend whenever the mode crosses the chat boundary.
   useEffect(() => {
@@ -79,6 +92,7 @@ export function App() {
   }, [lock]);
 
   useIdle(mode === "chat", autoLock, lock);
+  usePanicKey(mode === "chat", panicKey, lock);
 
   // The mode-toggle chord.
   const handleToggle = useCallback(() => {
@@ -100,7 +114,8 @@ export function App() {
 
   const handleAuthenticated = useCallback((result: LoginResult) => {
     setSession(result);
-    if (result.theme) setTheme(result.theme);
+    setLook(lookFrom(result.theme, result.accent, result.textSize));
+    api.getDeviceOptions().then((options) => setPanicKey(options.panicKey), () => undefined);
     api
       .getSetting("auto_lock_minutes")
       .then((value) => {
@@ -111,9 +126,12 @@ export function App() {
     setMode("chat");
   }, []);
 
-  const handleThemeChange = useCallback((next: Theme) => {
-    setTheme(next);
-    void api.setSetting("theme", next).catch(() => undefined);
+  const handleLookChange = useCallback((next: Look) => {
+    setLook(next);
+    const saved = { theme: next.theme, accent: next.accent, text_size: next.textSize };
+    for (const [key, value] of Object.entries(saved)) {
+      void api.setSetting(key, value).catch(() => undefined);
+    }
   }, []);
 
   const handleAutoLockChange = useCallback((minutes: number) => {
@@ -132,6 +150,7 @@ export function App() {
       <Terminal
         hidden={mode === "chat"}
         dimmed={mode === "auth" || showSetup}
+        active={mode === "terminal" && !showSetup}
         configError={configError}
       />
 
@@ -142,11 +161,12 @@ export function App() {
       {mode === "chat" && session && (
         <Chat
           session={session}
-          theme={theme}
+          look={look}
           autoLock={autoLock}
           draftRef={draftRef}
-          onThemeChange={handleThemeChange}
+          onLookChange={handleLookChange}
           onAutoLockChange={handleAutoLockChange}
+          onPanicKeyChange={setPanicKey}
           onExit={lock}
         />
       )}

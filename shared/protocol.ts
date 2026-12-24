@@ -26,6 +26,12 @@ export const MAX_HEADER_CHARS = 256;
 /** Hard cap for a single WebSocket frame accepted by the relay (bytes). */
 export const MAX_FRAME_BYTES = 256 * 1024;
 
+/**
+ * "I am typing", sent as a read receipt for a message with this id. See
+ * `TYPING_ID` in proto/src/lib.rs.
+ */
+export const TYPING_ID = "typing";
+
 /** An end-to-end encrypted message envelope. `nonce`/`ciphertext` are base64. */
 export interface Envelope {
   /** UUIDv4 assigned by the sender; stable across retries. */

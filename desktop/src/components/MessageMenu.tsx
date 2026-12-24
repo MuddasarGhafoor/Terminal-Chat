@@ -1,8 +1,9 @@
 // The menu of one message, opened by right-click or the arrow next to it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Copy, CornerUpRight, Pencil, Reply, Trash2 } from "lucide-react";
+import { Copy, CornerUpRight, Pencil, Pin, PinOff, Reply, Star, StarOff, Trash2 } from "lucide-react";
 import type { Message } from "../types";
+import { ReactionRow } from "./ReactionRow";
 
 export interface MenuPosition {
   x: number;
@@ -12,12 +13,19 @@ export interface MenuPosition {
 interface MessageMenuProps {
   message: Message;
   at: MenuPosition;
+  /** Show only the reactions. */
+  reactionsOnly: boolean;
   onClose: () => void;
+  onReact: (emoji: string) => void;
+  /** Pick from all emoji. */
+  onMoreReactions: () => void;
   /** Only while searching: leave the search and show the message in place. */
   onShowInChat: (() => void) | null;
   onReply: () => void;
   onCopy: () => void;
   onEdit: () => void;
+  onPin: () => void;
+  onStar: () => void;
   onDelete: () => void;
 }
 
@@ -48,7 +56,7 @@ export function MessageMenu(props: MessageMenuProps) {
         onClose();
         return;
       }
-      const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      const step = /^Arrow(Down|Right)$/.test(e.key) ? 1 : /^Arrow(Up|Left)$/.test(e.key) ? -1 : 0;
       if (!step) return;
       e.preventDefault();
       const buttons = Array.from(ref.current?.querySelectorAll("button") ?? []);
@@ -82,15 +90,39 @@ export function MessageMenu(props: MessageMenuProps) {
     </button>
   );
 
+  const then = (action: () => void) => () => {
+    onClose();
+    action();
+  };
+
   return (
     <div className="menu" role="menu" ref={ref} style={{ left: position.x, top: position.y }}>
-      {props.onShowInChat && item("Show in chat", <CornerUpRight size={16} />, props.onShowInChat)}
-      {!message.deleted && item("Reply", <Reply size={16} />, props.onReply)}
-      {!message.deleted && item("Copy", <Copy size={16} />, props.onCopy)}
-      {!message.deleted &&
-        message.direction === "out" &&
-        item("Edit", <Pencil size={16} />, props.onEdit)}
-      {item("Delete", <Trash2 size={16} />, props.onDelete)}
+      {!message.deleted && (
+        <ReactionRow
+          message={message}
+          onReact={(emoji) => then(() => props.onReact(emoji))()}
+          onMore={then(props.onMoreReactions)}
+        />
+      )}
+      {!props.reactionsOnly && (
+        <>
+          {props.onShowInChat && item("Show in chat", <CornerUpRight size={16} />, props.onShowInChat)}
+          {!message.deleted && (
+            <>
+              {item("Reply", <Reply size={16} />, props.onReply)}
+              {item("Copy", <Copy size={16} />, props.onCopy)}
+              {message.direction === "out" && item("Edit", <Pencil size={16} />, props.onEdit)}
+              {message.pinned
+                ? item("Unpin", <PinOff size={16} />, props.onPin)
+                : item("Pin for both", <Pin size={16} />, props.onPin)}
+              {message.starred
+                ? item("Remove star", <StarOff size={16} />, props.onStar)
+                : item("Star", <Star size={16} />, props.onStar)}
+            </>
+          )}
+          {item("Delete", <Trash2 size={16} />, props.onDelete)}
+        </>
+      )}
     </div>
   );
 }
