@@ -5,7 +5,7 @@
 import { memo } from "react";
 import { ChevronDown, Pencil, Pin, Reply, SmilePlus, Star, type LucideIcon } from "lucide-react";
 import { clockTime } from "@shared/console";
-import type { Clock, Message, Part, Side, TickStyle } from "../types";
+import type { Clock, Message, Part, TickStyle } from "../types";
 import {
   analyzeEmoji,
   emojiSizeClass,
@@ -45,8 +45,8 @@ interface MessageBubbleProps extends BubbleActions {
   tickStyle: TickStyle;
   /** What is left out beside the message. */
   hidden: readonly Part[];
-  /** Where time and dot are in the terminal view. */
-  timeSide: Side;
+  /** What is at the right edge in the terminal view: time, dot. */
+  atRight: readonly Part[];
   /** The search is at this message. */
   match: boolean;
   flash: boolean;
@@ -231,7 +231,7 @@ export const MessageBubble = memo(function MessageBubble({
   clock,
   tickStyle,
   hidden,
-  timeSide,
+  atRight,
   match,
   flash,
   fresh,
@@ -298,14 +298,12 @@ export const MessageBubble = memo(function MessageBubble({
 
   if (terminal) {
     // What a line starts with is made of columns, so the texts of both people begin at
-    // the same point. The buttons are beside the last line of the text. The marks are a
-    // column of their own at the edge, which pointing at the message does not change.
-    // The buttons begin right beside them, and the text has the same room in every line.
-    const look = { clock, hidden, timeSide };
-    const edited = message.edited && !message.deleted;
-    const marks = [message.starred, message.pinned, edited].filter(Boolean).length;
+    // the same point. The buttons, the marks, and time and dot when they are at the right
+    // are columns too, beside the last line of the text. Each is always equally wide, so
+    // what one message has moves nothing. Pointing at it only changes the buttons.
+    const look = { clock, hidden, atRight };
     return (
-      <div {...row} style={shows("marks") ? ({ "--marks": marks } as React.CSSProperties) : undefined}>
+      <div {...row}>
         <div {...bubble}>
           <div className="bubble__line">
             <span className="bubble__author">
@@ -327,7 +325,7 @@ export const MessageBubble = memo(function MessageBubble({
         </div>
         <div className="bubble__edge" onContextMenu={bubble.onContextMenu}>
           {shows("marks") && (
-            <>
+            <div className="bubble__marks">
               {message.starred && (
                 <span className="bubble__mark" title="Starred">
                   <Star size="1em" fill="currentColor" aria-label="Starred" />
@@ -338,12 +336,12 @@ export const MessageBubble = memo(function MessageBubble({
                   <Pin size="1em" aria-label="Pinned" />
                 </span>
               )}
-              {edited && (
+              {message.edited && !message.deleted && (
                 <span className="bubble__mark" title="Edited">
                   <Pencil size="1em" aria-label="Edited" />
                 </span>
               )}
-            </>
+            </div>
           )}
           <LineEnd look={look} message={message} />
         </div>

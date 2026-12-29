@@ -1900,12 +1900,9 @@ audio.media {
 .size-choice {
   width: 84px;
 }
+.size-choice--text,
 .size-choice--ticks {
   width: 108px;
-}
-.size-choice--side {
-  width: auto;
-  padding: 8px 14px;
 }
 .size-choice--ticks > span {
   display: flex;
@@ -2206,16 +2203,22 @@ audio.media {
 :root[data-theme="terminal"] .bubble__text {
   display: inline;
 }
-/* Edited, pinned, starred: beside each other, beginning at the edge, or beside time and
-   dot when those are there. */
+/* The right edge: the marks, then time and dot when those are there. */
 .bubble__edge {
   display: flex;
   flex-shrink: 0;
   align-self: flex-end;
+  margin-left: 6px;
   height: var(--line-height);
   color: var(--fg-dim);
   line-height: var(--line-height);
   user-select: none;
+}
+/* Edited, pinned, starred: room for all three, filled from the right. */
+.bubble__marks {
+  display: flex;
+  justify-content: flex-end;
+  width: calc(3 * var(--mark-width));
 }
 .bubble__mark {
   display: flex;
@@ -2243,7 +2246,7 @@ audio.media {
   padding: 0;
   background: none;
   border: none;
-  color: var(--fg-dim);
+  color: #ff7ac6;
   font: inherit;
   cursor: pointer;
 }
@@ -2283,15 +2286,14 @@ audio.media {
 .reacted:focus-visible .reacted__list {
   display: flex;
 }
-/* Exactly wide enough for the three buttons, which show up here. The room of the marks a
-   line does not have is left of them. */
+/* Exactly wide enough for the three buttons, which show up here. */
 :root[data-theme="terminal"] .bubble__actions {
   align-self: flex-end;
   justify-content: flex-end;
   gap: 4px;
   width: calc(20ch + 8px);
   height: var(--line-height);
-  margin-left: calc(3ch + (3 - var(--marks, 3)) * var(--mark-width));
+  margin-left: 3ch;
   font-size: 0.86em;
   white-space: nowrap;
   user-select: none;

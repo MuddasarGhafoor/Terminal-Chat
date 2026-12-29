@@ -17,7 +17,7 @@ const SAVED_AS: Record<Exclude<keyof Look, "theme" | "lineStyle">, string> = {
   clock: "clock",
   tickStyle: "tick_style",
   hidden: "hidden",
-  timeSide: "time_side",
+  atRight: "at_right",
 };
 const PARTS = Object.entries(SAVED_AS) as [keyof typeof SAVED_AS, string][];
 const prefix = (view: View) => (view === "bubbles" ? "bubbles_" : "");

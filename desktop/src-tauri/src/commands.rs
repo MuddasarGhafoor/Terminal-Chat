@@ -47,13 +47,13 @@ const LOOK_SETTINGS: &[&str] = &[
     "clock",
     "tick_style",
     "hidden",
-    "time_side",
+    "at_right",
     "bubbles_accent",
     "bubbles_text_size",
     "bubbles_clock",
     "bubbles_tick_style",
     "bubbles_hidden",
-    "bubbles_time_side",
+    "bubbles_at_right",
 ];
 /// Settings keys the frontend is allowed to touch, besides those.
 const OTHER_SETTINGS: &[&str] = &["auto_lock_minutes"];

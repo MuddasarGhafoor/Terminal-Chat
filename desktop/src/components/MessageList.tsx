@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { parseMessageContent } from "@shared/messageText";
-import type { Clock, Message, Part, Side, TickStyle } from "../types";
+import type { Clock, Message, Part, TickStyle } from "../types";
 import { formatDateSeparator, isDifferentDay } from "../lib/format";
 import { lineStartWidth } from "./LineStart";
 import { MessageBubble, type BubbleActions } from "./MessageBubble";
@@ -40,8 +40,8 @@ interface MessageListProps extends BubbleActions {
   tickStyle: TickStyle;
   /** What is left out beside the messages. */
   hidden: readonly Part[];
-  /** Where time and dot are in the terminal view. */
-  timeSide: Side;
+  /** What is at the right edge in the terminal view: time, dot. */
+  atRight: readonly Part[];
   /** What comes right below the newest message. */
   children?: React.ReactNode;
   /** Message to scroll to and highlight for a moment. */
@@ -74,7 +74,7 @@ export function MessageList({
   clock,
   tickStyle,
   hidden,
-  timeSide,
+  atRight,
   children,
   flashId,
   onLoadOlder,
@@ -189,7 +189,7 @@ export function MessageList({
 
   /** The names of both people take as much room as the longer one. */
   const nameWidth =
-    terminal && Math.max(...[userName, peerName].map((name) => lineStartWidth(name, { clock, hidden, timeSide })));
+    terminal && Math.max(...[userName, peerName].map((name) => lineStartWidth(name, { clock, hidden, atRight })));
 
   return (
     <div className="messages-area">
@@ -231,7 +231,7 @@ export function MessageList({
                   clock={clock}
                   tickStyle={tickStyle}
                   hidden={hidden}
-                  timeSide={timeSide}
+                  atRight={atRight}
                   match={msg.id === matchId}
                   flash={msg.id === flashId}
                   fresh={fresh.has(msg.id)}

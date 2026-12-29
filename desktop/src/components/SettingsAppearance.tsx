@@ -6,14 +6,12 @@ import {
   ACCENTS,
   CLOCKS,
   PARTS,
-  SIDES,
   STATUS,
   TEXT_SIZES,
   THEMES,
   TICK_STYLES,
   type Look,
   type Part,
-  type Side,
   type TextSize,
   type Theme,
 } from "../types";
@@ -44,18 +42,15 @@ const PART_NAMES: Record<Part, string> = {
   marks: "Edited, pin and star",
 };
 
-const SIDE_NAMES: Record<Side, string> = {
-  left: "Left, before the name",
-  right: "Right, at the edge",
-};
-
 const EXAMPLE_TIME = Date.now();
 
 export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) {
   const { hidden } = look;
   const terminal = look.theme === "terminal";
-  const showPart = (part: Part, show: boolean) =>
-    onChange({ ...look, hidden: PARTS.filter((p) => (p === part ? !show : hidden.includes(p))) });
+  const partName = (part: Part) => (part === "ticks" && terminal ? "Dot" : PART_NAMES[part]);
+  /** The parts with one more, or one less. */
+  const change = (parts: readonly Part[], part: Part, add: boolean) =>
+    PARTS.filter((p) => (p === part ? add : parts.includes(p)));
   return (
     <>
       <SettingsGroup title="View">
@@ -108,9 +103,9 @@ export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) 
                 <input
                   type="checkbox"
                   checked={!hidden.includes(part)}
-                  onChange={(e) => showPart(part, e.target.checked)}
+                  onChange={(e) => onChange({ ...look, hidden: change(hidden, part, !e.target.checked) })}
                 />
-                {part === "ticks" && terminal ? "Dot" : PART_NAMES[part]}
+                {partName(part)}
               </label>
             ))}
           </div>
@@ -118,20 +113,21 @@ export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) 
 
         {/* A line of the terminal view always has a dot. */}
         {terminal ? (
-          <div className="setting setting--stacked" role="radiogroup" aria-label="Time and dot">
-            <span>Time and dot</span>
-            <div className="choices">
-              {SIDES.map((timeSide) => (
-                <button
-                  key={timeSide}
-                  type="button"
-                  role="radio"
-                  aria-checked={timeSide === look.timeSide}
-                  className={`size-choice size-choice--side ${timeSide === look.timeSide ? "is-active" : ""}`}
-                  onClick={() => onChange({ ...look, timeSide })}
-                >
-                  {SIDE_NAMES[timeSide]}
-                </button>
+          <div className="setting setting--stacked" role="group" aria-label="At the right edge">
+            <span>
+              At the right edge
+              <span className="setting__hint">Instead of before the name.</span>
+            </span>
+            <div className="checks">
+              {(["time", "ticks"] as const).map((part) => (
+                <label key={part}>
+                  <input
+                    type="checkbox"
+                    checked={look.atRight.includes(part)}
+                    onChange={(e) => onChange({ ...look, atRight: change(look.atRight, part, e.target.checked) })}
+                  />
+                  {partName(part)}
+                </label>
               ))}
             </div>
           </div>
@@ -211,7 +207,7 @@ export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) 
                 type="button"
                 role="radio"
                 aria-checked={size === look.textSize}
-                className={`size-choice ${size === look.textSize ? "is-active" : ""}`}
+                className={`size-choice size-choice--text ${size === look.textSize ? "is-active" : ""}`}
                 onClick={() => onChange({ ...look, textSize: size })}
               >
                 <span style={{ fontSize: `${15 * TEXT_SIZES[size]}px` }}>Aa</span>

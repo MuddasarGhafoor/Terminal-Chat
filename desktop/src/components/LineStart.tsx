@@ -1,11 +1,11 @@
 // What a line of the terminal view starts with:
 //   ● 05:44 AM|alpha\
 // The dot and the time always take the same room, so they are columns. The line that
-// is being typed has neither yet, and leaves their places empty. A setting moves both to
-// the right edge; then the line starts with the name, and LineEnd shows them.
+// is being typed has neither yet, and leaves their places empty. A setting moves one or
+// both to the right edge, where LineEnd shows them.
 
 import { clockTime } from "@shared/console";
-import { STATUS, type Clock, type Message, type Part, type Side } from "../types";
+import { STATUS, type Clock, type Message, type Part } from "../types";
 import { MessageTicks } from "./MessageTicks";
 
 const TIME_WIDTH: Record<Clock, number> = { "12": 8, "24": 5 };
@@ -17,11 +17,11 @@ const END = "\\";
 export interface LineLook {
   clock: Clock;
   hidden: readonly Part[];
-  timeSide: Side;
+  atRight: readonly Part[];
 }
 
-const has = ({ hidden, timeSide }: LineLook, part: Part, side: Side) =>
-  side === timeSide && !hidden.includes(part);
+const has = ({ hidden, atRight }: LineLook, part: Part, side: "left" | "right") =>
+  !hidden.includes(part) && atRight.includes(part) === (side === "right");
 
 /** How many characters come before the name. */
 function columnsWidth(look: LineLook): number {
@@ -69,7 +69,7 @@ export function LineStart({ name, look, message }: LineStartProps) {
   );
 }
 
-/** Time and dot at the right edge, when they are there. */
+/** Time and dot at the right edge, when they are there. All are equally wide. */
 export function LineEnd({ look, message }: { look: LineLook; message: Message }) {
   const time = has(look, "time", "right");
   const dot = has(look, "ticks", "right");

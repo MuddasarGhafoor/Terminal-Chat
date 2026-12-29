@@ -42,10 +42,6 @@ export const TICK_STYLES: readonly TickStyle[] = ["ticks", "dots"];
 export type Part = "time" | "ticks" | "reactions" | "marks";
 export const PARTS: readonly Part[] = ["time", "ticks", "reactions", "marks"];
 
-/** Where time and dot are in a line of the terminal view. On the desktop only. */
-export type Side = "left" | "right";
-export const SIDES: readonly Side[] = ["left", "right"];
-
 /** How the chat looks on one device. */
 export interface Look {
   theme: Theme;
@@ -55,7 +51,9 @@ export interface Look {
   clock: Clock;
   tickStyle: TickStyle;
   hidden: readonly Part[];
-  timeSide: Side;
+  /** Time and ticks (the dot) that are at the right edge of a line in the terminal view,
+      instead of before the name. On the desktop only. */
+  atRight: readonly Part[];
 }
 export const DEFAULT_LOOK: Look = {
   theme: "terminal",
@@ -65,7 +63,7 @@ export const DEFAULT_LOOK: Look = {
   clock: "12",
   tickStyle: "ticks",
   hidden: [],
-  timeSide: "left",
+  atRight: [],
 };
 
 /** The value when it is one of the choices, or else the fallback. */
@@ -76,6 +74,9 @@ export function oneOf<T extends string>(choices: readonly T[], value: unknown, f
 /** Offered first when reacting to a message. */
 export const QUICK_REACTIONS: readonly string[] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
+/** Saved as "time,ticks". */
+const partsFrom = (saved: unknown) => PARTS.filter((part) => String(saved ?? "").split(",").includes(part));
+
 /** Read a saved look; anything unknown becomes the default. */
 export function lookFrom(saved: Partial<Record<keyof Look, unknown>>): Look {
   return {
@@ -85,9 +86,8 @@ export function lookFrom(saved: Partial<Record<keyof Look, unknown>>): Look {
     lineStyle: oneOf(LINE_STYLES, saved.lineStyle, DEFAULT_LOOK.lineStyle),
     clock: oneOf(CLOCKS, saved.clock, DEFAULT_LOOK.clock),
     tickStyle: oneOf(TICK_STYLES, saved.tickStyle, DEFAULT_LOOK.tickStyle),
-    // Saved as "time,ticks".
-    hidden: PARTS.filter((part) => String(saved.hidden ?? "").split(",").includes(part)),
-    timeSide: oneOf(SIDES, saved.timeSide, DEFAULT_LOOK.timeSide),
+    hidden: partsFrom(saved.hidden),
+    atRight: partsFrom(saved.atRight),
   };
 }
 

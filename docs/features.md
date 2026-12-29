@@ -67,8 +67,8 @@ encryption, and the relay.
   edited, pinned and starred have a column of their own at the right edge. When you point at
   a message, the words reply, react and more show up beside them. A reply, an edit
   and the notices of the app begin where the texts begin.
-- **Time and dot on the right (desktop only).** A setting moves both to the right edge. The
-  line then starts with `alpha\`, and the icons and buttons are left of them.
+- **Time and dot on the right (desktop only).** Settings move one or both to the right edge.
+  With both there the line starts with `alpha\`. The icons and buttons are left of them.
 - **Reactions are a word (desktop only).** Below the message it says `[reacted]`. Point at it
   to see the emoji and whose it is, or click it to take yours back. The word react opens the
   quick reactions right there, and + all emoji.
