@@ -25,6 +25,10 @@ encryption, and the relay.
 - **Hidden from screenshots (desktop only).** A switch in Settings keeps the window out
   of screenshots, recordings and screen sharing; you still see it yourself. It is off
   at first.
+- **Busy terminal (desktop only).** A switch in Settings hides the app behind made-up
+  system messages that never end, when it starts and whenever it is locked. Ctrl+C ends
+  them and shows the start screen; other keys do nothing. After a minute and a half
+  without a key they come back. It is off at first.
 - **Tray and startup (desktop only).** Closing the window keeps the app running in
   the tray; a click on its icon brings it back. It can also start with Windows, hidden.
   Only one copy runs at a time.
@@ -32,11 +36,12 @@ encryption, and the relay.
 ## Authentication
 
 - **Two permanent users.** Exactly two accounts, with no sign-up or profiles. They
-  come baked into the installer, or from the setup screen below.
+  come baked into the installer, or from the first-time setup below.
 - **First-time setup (desktop only).** An app without an account makes one after the
-  command `setup`. One
-  person creates both accounts and gets two files: a setup file the other person
-  opens in their app, and the configuration for the relay.
+  command `setup`, which asks one question per line and checks every answer at once. One
+  person creates both accounts and gets two files: a setup file for the other person, and
+  the configuration for the relay. The other person also enters `setup` and types the path
+  of their file, or drops it on the window. Ctrl+C stops the setup.
 - **Sign in each launch.** An install belongs to one person, so the app only asks
   for the password, which shows as stars. It is verified with Argon2id and unlocks your keys and your
   local database.
@@ -51,11 +56,15 @@ encryption, and the relay.
 ## Terminal view
 
 - **Messages are lines**, and you type the next one right below them; there is no
-  message box. A line starts with `Users\alpha\`, with the date and time
-  (`12/24/2026|11:27:40\alpha\`), or with `11:27 alpha> `, as you choose in Settings.
+  message box. A line starts with `Users\alpha\` or with `11:27 alpha> `, as you
+  choose in Settings.
 - **Columns (desktop only).** The texts of both people start at the same point, and a
-  long one goes on under itself. Reactions, time and ticks are at the right edge. When
-  you point at a message, the words react, reply and more take the place of its time.
+  long one goes on under itself. Reactions, time and ticks are at the right edge, beside
+  the last line of a message. When you point at a message, the words react, reply and
+  more take their place. A reply, an edit and the notices of the app begin where the
+  texts begin.
+- **Two colours.** Your own name has the accent colour, the other one a colour that is
+  easy to tell apart from it.
 - **Enter sends.** On desktop Shift+Enter starts a new line and Esc cancels a reply
   or an edit.
 - **Bubbles instead.** The dark and light views show chat bubbles with a message box
@@ -96,7 +105,8 @@ it on the phone.
 - **Reactions.** Answer a message with an emoji. Each person has one reaction per
   message, and choosing it again takes it back.
 - **Pin and star.** A pinned message stays above the chat for both of you. A star is
-  only for you, on that device; the star in the top bar lists your starred messages.
+  only for you, on that device. The starred messages are listed in Settings, by
+  `/starred`, and by the star in the top bar of the dark and light views.
 - **Typing.** You see when the other person is writing, while both have the chat
   open.
 - **Delivery ticks:** `✓` sent, `✓✓` delivered, `✓✓✓` read.
@@ -163,8 +173,9 @@ Desktop only for now.
   Ctrl+I and Ctrl+E work in every view.
 - **Code blocks (desktop only).** A block keeps its indentation, scrolls long lines
   sideways and has a button that copies only the code. The opening line can name the
-  language, such as ` ```js `. While you type a block, Enter starts a new line with the
-  same indentation and Tab moves the text in; after the closing backticks Enter sends.
+  language, such as ` ```js `. Keywords, strings, numbers and comments have colours. While
+  you type a block, Enter starts a new line with the same indentation, Tab moves the text
+  in, and Ctrl+Enter sends; after the closing backticks Enter sends too.
 - **"New messages" line.** Opening the chat starts at the first message you have not
   seen. When you scroll up, a button leads back down and counts what came in.
 - **Compact messages.** The time sits beside short messages, so more of them fit.
@@ -175,8 +186,8 @@ Desktop only for now.
 - **Peer identity on the left** - the other user's name with their live presence
   (Online / Offline / last seen / typing). No avatar.
 - **Actions on the right**: Search, Starred messages, Notifications, View (on the
-  phone only in the terminal view), Settings, Lock. The terminal view shows them as
-  words, the other views as icons.
+  phone only in the terminal view), Settings, Lock. The terminal view shows words instead
+  of icons, and on desktop only search, settings and lock; the rest is in Settings.
 - **In-bar search.** Search opens a compact box right inside the top bar. The phone
   shows only the matching messages. The desktop stays in the chat, counts the matches
   ("1 of 5") and goes from one to the next: Enter to an older one, Shift+Enter to a
@@ -190,7 +201,7 @@ Desktop only for now.
 - **Number on the icon (desktop only).** The icon on the taskbar shows how many messages
   are new, and the one in the tray gets a red dot. Opening the chat clears both. Before
   the login the number is not known, so the mark is empty.
-- **Per-device toggle.** The top bar turns notifications on or off
+- **Per-device toggle.** Settings or the top bar turn notifications on or off
   **for this device only**. It is not synchronized - you can have them on for your
   laptop and off for your phone. Messages still sync; only the alerts are muted.
 
@@ -207,6 +218,10 @@ Desktop only for now.
 - **Accent colour and text size** of your choice. Everything is remembered per
   device.
 - **12-hour or 24-hour clock (desktop only)**, for every time the app shows.
+- **Less beside the messages (desktop only).** The time, the ticks, the reactions, and the
+  marks for edited, pinned and starred can be hidden, all or one by one.
+- **Dots instead of ticks (desktop only).** One dot in three colours: grey for sent, amber
+  for delivered, blue for read. A ring means it is still being sent.
 - **Small animations** for new messages and dialogs, left out when Windows is set to
   show none.
 - **Custom themed scrollbars**; on mobile the indicator

@@ -29,7 +29,8 @@ const TYPING_EVERY_MS = 5000;
 /** Tab adds this many spaces in a code block. */
 const INDENT = 4;
 
-export const CODE_HINT = "Code block: Enter starts a new line. Close it with ``` to send.";
+/** The keys that work differently in a code block. */
+export const CODE_KEYS = "Enter: new line · Tab: indent · Ctrl+Enter: send";
 
 export const FORMATS = [
   { label: "Bold", keys: "Ctrl+B", icon: Bold, before: "*", after: "*" },
@@ -145,5 +146,5 @@ export function useComposer(
     return handled;
   };
 
-  return { text, type, busy, editing, submit, insert, applyFormat, editKey, inCode: endsInCodeBlock(text) };
+  return { text, type, busy, editing, submit, insert, applyFormat, editKey };
 }

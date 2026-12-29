@@ -17,6 +17,8 @@ use crate::error::{AppError, AppResult};
 
 const FORMAT: &str = "terminalchat-setup";
 const VERSION: u32 = 1;
+/// Setup files are far smaller than this.
+const MAX_FILE: u64 = 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,6 +151,25 @@ pub fn import_file(app: &AppHandle, text: &str) -> AppResult<LoadedConfig> {
     config::install(app, &config, &identity)
 }
 
+/// Read the file at a path that was typed or pasted. Windows puts quotes around
+/// a path that is copied.
+fn read_typed_path(path: &str) -> AppResult<String> {
+    let path = path.trim().trim_matches('"');
+    let missing = || AppError::InvalidInput("There is no file at this path.".into());
+    let info = std::fs::metadata(path).map_err(|_| missing())?;
+    if !info.is_file() {
+        return Err(missing());
+    }
+    if info.len() > MAX_FILE {
+        return Err(AppError::InvalidInput("This is not a setup file.".into()));
+    }
+    std::fs::read_to_string(path).map_err(|_| AppError::InvalidInput("This is not a setup file.".into()))
+}
+
+pub fn import_path(app: &AppHandle, path: &str) -> AppResult<LoadedConfig> {
+    import_file(app, &read_typed_path(path)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +215,16 @@ mod tests {
         assert!(error(|n| n.password = "short".into()).contains("at least 10"));
         assert!(error(|n| n.relay_url = "http://x".into()).contains("ws://"));
         assert!(read_setup_file("{}").is_err());
+    }
+
+    #[test]
+    fn a_pasted_path_can_have_quotes() {
+        let file = std::env::temp_dir().join(format!("tc-setup-{}.json", std::process::id()));
+        std::fs::write(&file, "text").unwrap();
+        assert_eq!(read_typed_path(&format!(" \"{}\" ", file.display())).unwrap(), "text");
+        std::fs::remove_file(&file).unwrap();
+        assert!(read_typed_path(&file.display().to_string()).is_err());
+        assert!(read_typed_path(&std::env::temp_dir().display().to_string()).is_err());
     }
 
     #[test]

@@ -1,6 +1,8 @@
 // The first screen, and what is left when the chat is locked: a console with a
 // few start lines that stays as it is until someone enters a command. "chat" and
-// "settings" ask for the password on the next line, the way a console does.
+// "settings" ask for the password on the next line, the way a console does, and
+// "setup" asks for what an account needs. With the decoy terminal switched on, that
+// comes first, and again when nobody types for a while.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -15,7 +17,9 @@ import {
   waitText,
 } from "@shared/console";
 import { api, errorText } from "../api";
+import { useSetup } from "../hooks/useSetup";
 import type { Bootstrap, LoginResult } from "../types";
+import { DecoyTerminal } from "./DecoyTerminal";
 import { PromptLine } from "./PromptLine";
 
 /** What the password was asked for. */
@@ -23,10 +27,11 @@ export type Goal = "chat" | "settings";
 
 interface StartScreenProps {
   bootstrap: Bootstrap;
-  /** Nothing lies on top of it, so it takes the keyboard. */
-  active: boolean;
+  /** Hide behind the decoy terminal. */
+  decoy: boolean;
   onAuthenticated: (result: LoginResult, goal: Goal) => void;
-  onSetup: () => void;
+  /** The setup made an account; load it. */
+  onAccountReady: () => Promise<void>;
 }
 
 interface Line {
@@ -35,8 +40,10 @@ interface Line {
 }
 
 const MAX_LINES = 500;
+/** The decoy terminal comes back after this long without a key. */
+const DECOY_AFTER_MS = 90_000;
 
-export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: StartScreenProps) {
+export function StartScreen({ bootstrap, decoy, onAuthenticated, onAccountReady }: StartScreenProps) {
   const { username, appVersion, needsSetup, configError } = bootstrap;
   const [lines, setLines] = useState<Line[]>(() => [
     ...startLines(appVersion, needsSetup).map((text): Line => ({ kind: "text", text })),
@@ -47,7 +54,6 @@ export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: Sta
   const [goal, setGoal] = useState<Goal | null>(null);
   /** The password that is being checked, as stars. */
   const [checking, setChecking] = useState<string | null>(null);
-  const busy = checking !== null;
   /** Seconds left after too many wrong passwords. */
   const [wait, setWait] = useState(0);
   const history = useRef<string[]>([]);
@@ -61,8 +67,27 @@ export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: Sta
     []
   );
 
+  const setup = useSetup(print, onAccountReady);
+  const { question } = setup;
+  const busy = checking !== null || setup.working;
   const waiting = goal !== null && wait > 0;
-  const prompt = goal ? passwordPrompt(username) : startPrompt(username);
+  const prompt = goal ? passwordPrompt(username) : (question?.prompt ?? startPrompt(username));
+  /** A command is typed, and not an answer. */
+  const free = !goal && !question;
+  const secret = goal !== null || question?.secret === true;
+
+  // Without an account there is nothing to hide yet.
+  const canHide = decoy && !needsSetup;
+  const [hiding, setHiding] = useState(canHide);
+  useEffect(() => {
+    if (!canHide || hiding || busy) return;
+    const timer = window.setTimeout(() => {
+      setInput("");
+      setGoal(null);
+      setHiding(true);
+    }, DECOY_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [canHide, hiding, busy, goal, input, lines]);
 
   const checkWait = useCallback(async () => setWait(await api.loginWait().catch(() => 0)), []);
 
@@ -74,8 +99,8 @@ export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: Sta
   }, [waiting, checkWait]);
 
   useEffect(() => {
-    if (active && !busy && !waiting) fieldRef.current?.focus();
-  }, [active, busy, waiting, goal]);
+    if (!hiding && !busy && !waiting) fieldRef.current?.focus();
+  }, [hiding, busy, waiting, prompt]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -88,9 +113,10 @@ export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: Sta
   };
 
   const cancel = () => {
-    print("input", `${prompt}${goal ? "" : input}^C`);
+    print("input", `${prompt}${secret ? "" : input}^C`);
     setInput("");
     setGoal(null);
+    setup.cancel();
   };
 
   const run = (line: string) => {
@@ -106,12 +132,12 @@ export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: Sta
     switch (command) {
       case "chat":
       case "settings":
-        if (needsSetup) onSetup();
+        if (needsSetup) setup.start();
         else if (configError) print("error", configError);
         else void ask(command);
         break;
       case "setup":
-        if (needsSetup) onSetup();
+        if (needsSetup) setup.start();
         else print("text", "This app already has an account.", "");
         break;
       case "help":
@@ -147,26 +173,29 @@ export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: Sta
     if (e.key === "Enter") {
       e.preventDefault();
       if (busy || waiting) return;
-      if (!goal) run(input);
+      if (question) {
+        print("input", prompt + (secret ? "*".repeat(input.length) : input));
+        void setup.answer(input);
+      } else if (!goal) run(input);
       else if (input) void login(input, goal);
       setInput("");
     } else if (e.ctrlKey && key === "c" && !window.getSelection()?.toString()) {
       const field = fieldRef.current;
       // With text selected on the line it means "copy".
-      if (!goal && field && field.selectionStart !== field.selectionEnd) return;
+      if (!secret && field && field.selectionStart !== field.selectionEnd) return;
       e.preventDefault();
       cancel();
     } else if (e.key === "Escape") {
       e.preventDefault();
-      if (goal) cancel();
-      else setInput("");
+      if (free) setInput("");
+      else cancel();
     } else if (e.ctrlKey && key === "l") {
       e.preventDefault();
       setLines([]);
     } else if (e.key === "Tab") {
       e.preventDefault();
-      if (!goal) setInput(completeStart(input));
-    } else if (!goal && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      if (free) setInput(completeStart(input));
+    } else if (free && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       e.preventDefault();
       const next = historyAt.current + (e.key === "ArrowUp" ? -1 : 1);
       historyAt.current = Math.max(0, Math.min(history.current.length, next));
@@ -176,7 +205,7 @@ export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: Sta
 
   // While the field is disabled for the wait, the keys still have to work.
   useEffect(() => {
-    if (!waiting || !active) return;
+    if (!waiting) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" && !(e.ctrlKey && e.key.toLowerCase() === "c")) return;
       e.preventDefault();
@@ -184,15 +213,18 @@ export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: Sta
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [waiting, active]);
+  }, [waiting]);
+
+  if (hiding) return <DecoyTerminal onExit={() => setHiding(false)} />;
 
   return (
     <div
       className="start"
       ref={scrollRef}
       onMouseUp={() => {
-        if (active && !window.getSelection()?.toString()) fieldRef.current?.focus();
+        if (!window.getSelection()?.toString()) fieldRef.current?.focus();
       }}
+      onDrop={(e) => setup.drop(e.dataTransfer.files[0])}
     >
       {lines.map((line, i) => (
         <div key={i} className={`start__line start__line--${line.kind}`}>
@@ -207,19 +239,19 @@ export function StartScreen({ bootstrap, active, onAuthenticated, onSetup }: Sta
         !busy && (
           <PromptLine
             // The caret of a command means nothing for the password.
-            key={goal ? "password" : "command"}
+            key={free ? "command" : prompt}
             prompt={prompt}
             value={input}
             onChange={setInput}
             onKeyDown={onKeyDown}
             fieldRef={fieldRef}
-            label={goal ? "Password" : "Command"}
-            maxLength={goal ? 256 : 200}
-            secret={goal !== null}
+            label={goal ? "Password" : (question?.label ?? "Command")}
+            maxLength={free ? 200 : 400}
+            secret={secret}
           />
         )
       )}
-      {busy && (
+      {checking !== null && (
         <div className="start__line start__line--input">
           {prompt}
           {checking}

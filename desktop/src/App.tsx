@@ -21,7 +21,6 @@ import {
 } from "./types";
 import { StartScreen, type Goal } from "./components/StartScreen";
 import { Chat } from "./components/Chat";
-import { Setup } from "./components/Setup";
 
 const DEFAULT_AUTO_LOCK_MINUTES = 5;
 
@@ -32,7 +31,7 @@ export function App() {
   const [look, setLook] = useState<Look>(DEFAULT_LOOK);
   const [panicKey, setPanicKey] = useState<PanicKey>("Off");
   const [autoLock, setAutoLock] = useState(DEFAULT_AUTO_LOCK_MINUTES);
-  const [showSetup, setShowSetup] = useState(false);
+  const [decoy, setDecoy] = useState(false);
   const chatOpen = chat !== null;
 
   // Text that was not sent yet, kept while the chat is locked.
@@ -40,7 +39,9 @@ export function App() {
 
   const loadBootstrap = useCallback(async () => {
     try {
-      setBootstrap(await api.getBootstrap());
+      const loaded = await api.getBootstrap();
+      setDecoy(loaded.decoyTerminal);
+      setBootstrap(loaded);
     } catch {
       setBootstrap({
         configured: false,
@@ -48,6 +49,7 @@ export function App() {
         configError: "Failed to contact application backend.",
         username: null,
         appVersion: "1.0.0",
+        decoyTerminal: false,
       });
     }
   }, []);
@@ -118,6 +120,8 @@ export function App() {
       text_size: next.textSize,
       line_style: next.lineStyle,
       clock: next.clock,
+      tick_style: next.tickStyle,
+      hidden: next.hidden.join(","),
     };
     for (const [key, value] of Object.entries(saved)) {
       void api.setSetting(key, value).catch(() => undefined);
@@ -136,13 +140,11 @@ export function App() {
           // A new account starts a new screen.
           key={bootstrap.username}
           bootstrap={bootstrap}
-          active={!showSetup}
+          decoy={decoy}
           onAuthenticated={handleAuthenticated}
-          onSetup={() => setShowSetup(true)}
+          onAccountReady={loadBootstrap}
         />
       )}
-
-      {showSetup && <Setup onAccountReady={loadBootstrap} onClose={() => setShowSetup(false)} />}
 
       {chat && (
         <Chat
@@ -154,6 +156,7 @@ export function App() {
           onLookChange={handleLookChange}
           onAutoLockChange={handleAutoLockChange}
           onPanicKeyChange={setPanicKey}
+          onDecoyChange={setDecoy}
           onLock={lock}
         />
       )}

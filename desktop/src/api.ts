@@ -90,6 +90,8 @@ export const api = {
 
   setHideFromCapture: (enabled: boolean) => invoke<void>("set_hide_from_capture", { enabled }),
 
+  setDecoyTerminal: (enabled: boolean) => invoke<void>("set_decoy_terminal", { enabled }),
+
   setAutoBackup: (enabled: boolean) => invoke<void>("set_auto_backup", { enabled }),
 
   setStartWithSystem: (enabled: boolean) => invoke<void>("set_start_with_system", { enabled }),
@@ -150,6 +152,9 @@ export const api = {
   createAccounts: (accounts: NewAccounts) => invoke<string>("create_accounts", { accounts }),
 
   importSetup: (content: string) => invoke<void>("import_setup", { content }),
+
+  /** The same, from a path that was typed. */
+  importSetupFile: (path: string) => invoke<void>("import_setup_file", { path }),
 
   /** Close the window, or hide it when the app keeps running in the tray. */
   closeWindow: () => invoke<void>("close_window"),

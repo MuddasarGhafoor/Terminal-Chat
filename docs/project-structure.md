@@ -30,7 +30,7 @@ terminal-chat/
 ├── mobile/                # ← the mobile app (React Native, Android)
 ├── relay-server/          # ← the zero-knowledge relay (Rust)
 ├── keytool/               # ← CLI that generates the two users' credentials (Rust)
-├── provision/             # ← creates the two users; used by keytool and the desktop setup screen (Rust)
+├── provision/             # ← creates the two users; used by keytool and the desktop first-run setup (Rust)
 ├── proto/                 # ← the wire protocol as Rust types (shared by relay + desktop)
 ├── shared/                # ← the wire protocol + message logic as TypeScript (desktop + mobile)
 ├── scripts/               # ← build/provision automation (build-all, dev-setup, provision-mobile)
@@ -55,7 +55,7 @@ desktop/
 │   ├── main.tsx           #   React entry
 │   ├── App.tsx            #   start screen or chat
 │   ├── api.ts             #   the ONLY bridge to the backend (invoke commands, listen to events)
-│   ├── components/        #   StartScreen, Setup, Chat, TopBar, MessageList, TerminalInput, Composer, dialogs, …
+│   ├── components/        #   StartScreen, DecoyTerminal, Chat, TopBar, MessageList, TerminalInput, Composer, dialogs, …
 │   ├── hooks/             #   React hooks
 │   ├── lib/               #   small frontend helpers, and transfers.ts: files directly from app to app
 │   ├── assets/            #   logo.svg, the source of the app icons (`pnpm icons`)
@@ -196,7 +196,7 @@ keytool/src/main.rs   # generates the two users + relay token digests → config
 ```
 
 Run via `pnpm setup:demo` (or `pnpm keytool -- …`). The work itself is in
-`provision/src/lib.rs`, which the desktop app's first-run setup screen uses too.
+`provision/src/lib.rs`, which the desktop app's first-run setup uses too.
 
 ---
 

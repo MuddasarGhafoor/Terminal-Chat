@@ -32,6 +32,8 @@ pub struct DeviceSettings {
     pub lock_with_system: bool,
     /// Keep the window out of screenshots, recordings and screen sharing.
     pub hide_from_capture: bool,
+    /// Show made-up console output instead of the start screen.
+    pub decoy_terminal: bool,
     pub auto_backup: bool,
     pub panic_key: PanicKey,
 }
@@ -43,6 +45,7 @@ impl Default for DeviceSettings {
             close_to_tray: true,
             lock_with_system: true,
             hide_from_capture: false,
+            decoy_terminal: false,
             auto_backup: true,
             panic_key: PanicKey::default(),
         }

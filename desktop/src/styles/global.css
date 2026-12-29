@@ -18,7 +18,7 @@
   --term-cyan: #56d4dd;
   --term-yellow: #d29922;
   --term-red: #f85149;
-  --term-muted: #6e7681;
+  --term-muted: #7d8590;
   --term-prompt: #7ee787;
 
   /* Size of the chat text, set by the app. */
@@ -28,6 +28,7 @@
 /* ---- Dark theme ---- */
 :root,
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #0c1017;
   --bg-elevated: #141b24;
   --bg-panel: #0f151d;
@@ -35,14 +36,22 @@
   --chat-pattern: rgba(255, 255, 255, 0.015);
   --fg: #e6edf3;
   --fg-dim: #9aa7b4;
-  --fg-faint: #6b7684;
+  --fg-faint: #8b98a5;
   --border: #212b36;
   --bubble-in: #1f2c34;
   --bubble-in-fg: #e6edf3;
   --bubble-out-fg: #eef4f1;
   --bubble-out-dim: rgba(255, 255, 255, 0.66);
   --link-out: #9fe0ff;
+  /* The accent colour on the own bubble */
+  --accent-out: color-mix(in srgb, var(--accent) 55%, white);
+  --tick-sent: #a9b4bb;
+  --tick-delivered: #f2b84b;
   --tick-read: #53bdeb;
+  --code-keyword: #ff9bb3;
+  --code-string: #a8e6a3;
+  --code-number: #f2cc60;
+  --code-comment: #aab4be;
   --danger: #f85149;
   --overlay: rgba(3, 6, 10, 0.72);
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
@@ -50,6 +59,7 @@
 
 /* ---- Light theme ---- */
 :root[data-theme="light"] {
+  color-scheme: light;
   --bg: #eae6df;
   --bg-elevated: #ffffff;
   --bg-panel: #f0f2f5;
@@ -57,14 +67,21 @@
   --chat-pattern: rgba(0, 0, 0, 0.02);
   --fg: #111b21;
   --fg-dim: #54656f;
-  --fg-faint: #8696a0;
+  --fg-faint: #667781;
   --border: #d1d7db;
   --bubble-in: #ffffff;
   --bubble-in-fg: #111b21;
   --bubble-out-fg: #111b21;
-  --bubble-out-dim: rgba(17, 27, 33, 0.58);
-  --link-out: #0a6bc2;
-  --tick-read: #53bdeb;
+  --bubble-out-dim: rgba(17, 27, 33, 0.68);
+  --link-out: #0a5fae;
+  --accent-out: color-mix(in srgb, var(--accent) 75%, black);
+  --tick-sent: #7a868d;
+  --tick-delivered: #a85f00;
+  --tick-read: #0a72b8;
+  --code-keyword: #a3184f;
+  --code-string: #176129;
+  --code-number: #854700;
+  --code-comment: #535f68;
   --danger: #d33;
   --overlay: rgba(30, 40, 48, 0.45);
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
@@ -87,74 +104,90 @@
   --bubble-out-fg: var(--term-fg);
   --bubble-out-dim: var(--term-muted);
   --link-out: var(--term-cyan);
+  --accent-out: var(--accent);
+  --tick-sent: #8b949e;
+  --tick-delivered: #e3b341;
   --tick-read: var(--term-cyan);
 }
 
-/* ---- Accent colours ---- */
+/* ---- Accent colours. The other person has a colour that is easy to tell apart
+   from the accent, also for colour-blind eyes. ---- */
 :root,
 [data-accent="green"] {
   --accent: #3fb950;
+  --peer: #79b8ff;
   --accent-fg: #05210c;
   --bubble-out: #144d37;
 }
 [data-accent="blue"] {
   --accent: #58a6ff;
+  --peer: #e3b341;
   --accent-fg: #04152b;
   --bubble-out: #173f6b;
 }
 [data-accent="teal"] {
   --accent: #39c5bb;
+  --peer: #ff9e64;
   --accent-fg: #03211f;
   --bubble-out: #11494a;
 }
 [data-accent="purple"] {
   --accent: #bc8cff;
+  --peer: #7ee787;
   --accent-fg: #1c0b35;
   --bubble-out: #43307a;
 }
 [data-accent="pink"] {
   --accent: #f778ba;
+  --peer: #a5e075;
   --accent-fg: #330a20;
   --bubble-out: #6b2a50;
 }
 [data-accent="orange"] {
   --accent: #f0883e;
+  --peer: #79b8ff;
   --accent-fg: #2b1200;
   --bubble-out: #6a3b14;
 }
 :root[data-theme="light"][data-accent="green"],
 :root[data-theme="light"] [data-accent="green"] {
   --accent: #128c4a;
+  --peer: #0a5fae;
   --accent-fg: #ffffff;
   --bubble-out: #d9fdd3;
 }
 :root[data-theme="light"][data-accent="blue"],
 :root[data-theme="light"] [data-accent="blue"] {
   --accent: #1f6feb;
+  --peer: #8a4b00;
   --accent-fg: #ffffff;
   --bubble-out: #d6e8ff;
 }
 :root[data-theme="light"][data-accent="teal"],
 :root[data-theme="light"] [data-accent="teal"] {
   --accent: #0b7d78;
+  --peer: #a3430a;
   --accent-fg: #ffffff;
   --bubble-out: #cdf3ef;
 }
 :root[data-theme="light"][data-accent="purple"],
 :root[data-theme="light"] [data-accent="purple"] {
   --accent: #7c4ddb;
+  --peer: #1b6b2f;
   --accent-fg: #ffffff;
   --bubble-out: #e8dcff;
 }
 :root[data-theme="light"][data-accent="pink"],
 :root[data-theme="light"] [data-accent="pink"] {
   --accent: #c2387f;
+  --peer: #1b6b2f;
   --accent-fg: #ffffff;
   --bubble-out: #ffdcec;
 }
 :root[data-theme="light"][data-accent="orange"],
 :root[data-theme="light"] [data-accent="orange"] {
   --accent: #b85c00;
+  --peer: #0a5fae;
   --accent-fg: #ffffff;
   --bubble-out: #ffe6cc;
 }
@@ -210,6 +243,7 @@ kbd {
    ========================================================================== */
 
 .start {
+  color-scheme: dark;
   position: absolute;
   inset: 0;
   background: var(--term-bg);
@@ -229,6 +263,22 @@ kbd {
 }
 .start__line--error {
   color: var(--term-red);
+}
+.start__line--ok {
+  color: var(--term-green);
+}
+.start__line--warn {
+  color: var(--term-yellow);
+}
+.start__line--progress {
+  color: var(--term-cyan);
+}
+.start__line--muted {
+  color: var(--term-muted);
+}
+.start--decoy {
+  cursor: default;
+  user-select: none;
 }
 
 .start::-webkit-scrollbar,
@@ -301,146 +351,6 @@ kbd {
     background: transparent;
     color: inherit;
   }
-}
-
-/* ==========================================================================
-   Setup
-   ========================================================================== */
-
-.auth-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--overlay);
-  backdrop-filter: blur(2px);
-  z-index: 20;
-  animation: fade 0.14s ease-out;
-}
-.auth-box {
-  width: min(420px, 90vw);
-  background: var(--term-bg);
-  border: 1px solid #223040;
-  box-shadow: var(--shadow);
-  padding: 22px;
-  font-family: var(--font-mono);
-  color: var(--term-fg);
-}
-.auth-box__header {
-  color: var(--term-muted);
-  font-size: 13px;
-  margin-bottom: 14px;
-}
-.auth-box__header .auth-box__prompt {
-  color: var(--term-prompt);
-}
-.auth-box__notice {
-  color: var(--term-cyan);
-  font-size: 13.5px;
-  margin: 0 0 18px;
-}
-.auth-box--wide {
-  width: min(560px, 92vw);
-  max-height: 94vh;
-  overflow-y: auto;
-}
-.auth-box__text {
-  font-size: 13px;
-  line-height: 1.5;
-  margin: 0 0 14px;
-}
-ul.auth-box__text {
-  padding-left: 18px;
-}
-.auth-box__path {
-  font-size: 12.5px;
-  color: var(--term-prompt);
-  word-break: break-all;
-  user-select: text;
-  margin: 0 0 14px;
-}
-.auth-box__grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: 14px;
-}
-.auth-field--full {
-  grid-column: 1 / -1;
-}
-.auth-field {
-  display: block;
-  margin-bottom: 14px;
-}
-.auth-field__label {
-  display: block;
-  font-size: 12px;
-  color: var(--term-muted);
-  margin-bottom: 6px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.auth-field__input {
-  width: 100%;
-  background: #0a0e13;
-  border: 1px solid #2a3a4a;
-  border-radius: 7px;
-  color: var(--term-fg);
-  font-family: var(--font-mono);
-  font-size: 14px;
-  padding: 10px 12px;
-  outline: none;
-  user-select: text;
-}
-.auth-field__input:focus {
-  border-color: var(--term-green);
-  box-shadow: 0 0 0 2px rgba(63, 185, 80, 0.2);
-}
-.modal__input {
-  width: 100%;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--fg);
-  font-size: 14px;
-  padding: 10px 12px;
-  outline: none;
-  user-select: text;
-}
-.modal__input:focus {
-  border-color: var(--accent);
-}
-.auth-box__error {
-  color: var(--term-red);
-  font-size: 13px;
-  margin: 4px 0 12px;
-}
-.auth-box__actions {
-  display: flex;
-  gap: 10px;
-  justify-content: flex-end;
-  margin-top: 8px;
-}
-.auth-btn {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  padding: 9px 16px;
-  border: 1px solid transparent;
-  cursor: pointer;
-}
-.auth-btn--ghost {
-  background: transparent;
-  border-color: #2a3a4a;
-  color: var(--term-muted);
-}
-.auth-btn--primary {
-  background: var(--term-green);
-  color: #05210c;
-  font-weight: 700;
-}
-.auth-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
 }
 
 /* ==========================================================================
@@ -757,7 +667,7 @@ ul.auth-box__text {
 /* Back to the newest message */
 .jump {
   position: absolute;
-  right: 26px;
+  left: calc(50% - 20px);
   bottom: 16px;
   z-index: 5;
   display: flex;
@@ -911,6 +821,19 @@ ul.auth-box__text {
   tab-size: 4;
   scrollbar-width: thin;
 }
+.code-keyword {
+  color: var(--code-keyword);
+}
+.code-string {
+  color: var(--code-string);
+}
+.code-number {
+  color: var(--code-number);
+}
+.code-comment,
+.code-fence {
+  color: var(--code-comment);
+}
 .bubble:has(.code) {
   max-width: min(86%, 820px);
 }
@@ -1026,7 +949,13 @@ ul.auth-box__text {
   color: var(--accent);
 }
 .bubble--out .bubble__quote-name {
-  color: var(--link-out);
+  color: var(--accent-out);
+}
+.bubble .bubble__quote-name.is-peer {
+  color: var(--peer);
+}
+.bubble__quote:has(.is-peer) {
+  border-left-color: var(--peer);
 }
 .bubble__quote-text {
   min-width: 0;
@@ -1309,12 +1238,33 @@ ul.auth-box__text {
   font-size: 11px;
   letter-spacing: -1px;
 }
-.ticks--read {
+.ticks.is-read {
   color: var(--tick-read);
 }
-.ticks--pending {
+.ticks.is-pending {
   font-size: 10px;
   letter-spacing: 0;
+}
+/* A ring while it is being sent, then grey, amber and blue. */
+.tick-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.tick-dot:not(.is-pending) {
+  background: currentColor;
+}
+.tick-dot.is-sent {
+  color: var(--tick-sent);
+}
+.tick-dot.is-delivered {
+  color: var(--tick-delivered);
+}
+.tick-dot.is-read {
+  color: var(--tick-read);
 }
 
 /* Composer */
@@ -1356,6 +1306,12 @@ ul.auth-box__text {
   font-weight: 600;
   color: var(--accent);
 }
+.composer__reply-name.is-peer {
+  color: var(--peer);
+}
+.composer__reply:has(.is-peer) {
+  border-left-color: var(--peer);
+}
 .composer__reply-text {
   font-size: 13px;
   color: var(--fg-dim);
@@ -1387,6 +1343,14 @@ ul.auth-box__text {
 .composer__notice {
   color: var(--fg-dim);
   font-size: 13px;
+}
+/* What the keys do while code is typed */
+.composer > .code__bar {
+  margin-bottom: -2px;
+  border-radius: 6px;
+  color: var(--fg-dim);
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 .composer__buttons {
   display: flex;
@@ -1440,7 +1404,6 @@ ul.auth-box__text {
   font-size: calc(14.5px * var(--text-scale));
   line-height: 1.4;
   padding: 9px 12px;
-  max-height: 160px;
   outline: none;
   user-select: text;
   /* Hide the scrollbar while keeping the textarea scrollable. */
@@ -1577,6 +1540,20 @@ audio.media {
   line-height: 1.5;
   margin: 0 0 16px;
 }
+.modal__input {
+  width: 100%;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--fg);
+  font-size: 14px;
+  padding: 10px 12px;
+  outline: none;
+  user-select: text;
+}
+.modal__input:focus {
+  border-color: var(--accent);
+}
 .modal__error {
   color: var(--danger);
   font-size: 13px;
@@ -1595,6 +1572,8 @@ audio.media {
   font-size: 13.5px;
   cursor: pointer;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .btn--ghost {
   background: transparent;
@@ -1647,8 +1626,10 @@ audio.media {
   font-size: 13.5px;
 }
 .setting input {
+  flex-shrink: 0;
   width: 17px;
   height: 17px;
+  margin: 0;
   accent-color: var(--accent);
 }
 .setting__select {
@@ -1712,9 +1693,10 @@ audio.media {
 .settings__page {
   flex: 1;
   min-width: 0;
-  min-height: min(330px, 56vh);
-  max-height: 62vh;
+  /* Every page has the same size, and the same room for a scrollbar. */
+  height: min(450px, 60vh);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 2px 4px 2px 2px; /* room for the outline of a chosen item */
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
@@ -1760,6 +1742,25 @@ audio.media {
 }
 .size-choice {
   width: 84px;
+}
+.size-choice--ticks {
+  width: 108px;
+}
+.size-choice--ticks > span {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 18px;
+}
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+}
+.checks label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 .theme-choice__preview {
   display: flex;
@@ -1933,7 +1934,7 @@ audio.media {
 }
 :root[data-theme="terminal"] .topbar__name {
   font-size: 13.5px;
-  color: var(--term-cyan);
+  color: var(--peer);
 }
 :root[data-theme="terminal"] .topbar__status.is-online {
   color: var(--accent);
@@ -1980,8 +1981,8 @@ audio.media {
 :root[data-theme="terminal"] .line-input {
   cursor: text;
 }
-/* A line: the name, the text, and on the right the reactions, time and ticks.
-   Name, time and ticks have a fixed width, so they form columns. */
+/* A line: the name, the text, and beside its last line the marks, reactions, time
+   and ticks. Name, time and ticks have a fixed width, so they form columns. */
 :root[data-theme="terminal"] .bubble-row {
   display: block;
   margin: 0;
@@ -2011,7 +2012,7 @@ audio.media {
   width: var(--name-width);
   margin-left: calc(-1 * var(--name-width));
   white-space: pre;
-  color: var(--term-cyan);
+  color: var(--peer);
 }
 .bubble--out .bubble__author {
   color: var(--accent);
@@ -2020,36 +2021,39 @@ audio.media {
   display: inline;
 }
 .bubble__side {
-  display: flex;
+  position: relative;
   flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
+  align-self: flex-end;
   height: var(--line-height);
-  margin-left: 2ch;
+  /* Wide enough for the buttons, which take the place of everything else here. */
+  min-width: 27ch;
+  margin-left: 4ch;
   font-size: 0.86em;
   color: var(--fg-faint);
+  white-space: nowrap;
   user-select: none;
 }
-/* As wide as the buttons, which take the place of the time and the ticks. */
-.bubble__slot {
-  position: relative;
+.bubble__info {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
-  width: 22ch;
+  gap: 0.6ch;
 }
-.bubble__ticks {
-  width: 4ch;
+.bubble__info .bubble__time {
+  width: var(--time-width);
   text-align: right;
 }
-.bubble-row:hover .bubble__slot > span,
-.bubble__slot:focus-within > span {
+.bubble__ticks {
+  width: 3ch;
+}
+.bubble-row:hover .bubble__info,
+.bubble__side:focus-within .bubble__info {
   visibility: hidden;
 }
 :root[data-theme="terminal"] .bubble__actions {
   position: absolute;
   inset: 0;
-  justify-content: flex-end;
-  gap: 1ch;
+  justify-content: space-between;
 }
 :root[data-theme="terminal"] .bubble__action {
   width: auto;
@@ -2123,7 +2127,6 @@ audio.media {
 :root[data-theme="terminal"] .btn {
   padding-inline: 14px;
   font-size: 13px;
-  white-space: nowrap;
 }
 :root[data-theme="terminal"] .day-separator {
   justify-content: flex-start;
@@ -2153,20 +2156,51 @@ audio.media {
   width: var(--name-width);
   color: var(--accent);
 }
+/* Everything begins where the messages begin. */
+.line-input__output,
+.line-input__target,
+.line-input .code__bar {
+  margin-left: var(--name-width);
+}
+/* Code looks as it will when it is sent. */
+.line-input .code__bar {
+  margin-top: 4px;
+  font-size: inherit; /* the width of the names counts in characters */
+  background: #1d2631;
+  color: var(--fg-dim);
+  opacity: 1;
+}
+.line-input .code__bar span {
+  font-size: 0.86em;
+}
+.line-input.is-code .prompt-line__text,
+.line-input.is-code .prompt-line__field {
+  padding: 5px 10px 7px;
+}
+.line-input.is-code .prompt-line__text {
+  background: #151d27;
+}
+.line-input.is-code .prompt-line__prompt {
+  padding-top: 5px;
+}
 .line-input__output {
   white-space: pre-wrap;
   color: var(--fg-dim);
-  margin: 6px 0;
+  margin-block: 6px;
 }
 .line-input__output.is-error {
   color: var(--danger);
 }
 .line-input__target {
-  color: var(--term-yellow);
+  display: flex;
+  gap: 1ch;
   margin-top: 4px;
+  color: var(--term-yellow);
+  white-space: nowrap;
+}
+.line-input__target span {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .line-input__target button {
   font: inherit;

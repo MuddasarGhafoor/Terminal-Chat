@@ -197,19 +197,19 @@ export function completeChat(line: string): string {
 }
 
 /** What a message starts with in the terminal view. All of one name are equally long. */
-export function linePrefix(style: LineStyle, name: string, timestamp: number, clock: Clock = "24"): string {
+export function linePrefix(
+  style: LineStyle,
+  name: string,
+  timestamp: number,
+  clock: Clock = "24",
+  withTime = true
+): string {
+  if (style === "path") return `Users\\${name}\\`;
+  if (!withTime) return `${name}> `;
   const d = new Date(timestamp);
   const [hours, half] =
     clock === "24" ? [d.getHours(), ""] : [d.getHours() % 12 || 12, d.getHours() < 12 ? " AM" : " PM"];
-  const time = `${two(hours)}:${two(d.getMinutes())}`;
-  switch (style) {
-    case "full":
-      return `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}|${time}:${two(d.getSeconds())}${half}\\${name}\\`;
-    case "path":
-      return `Users\\${name}\\`;
-    case "short":
-      return `${time}${half} ${name}> `;
-  }
+  return `${two(hours)}:${two(d.getMinutes())}${half} ${name}> `;
 }
 
 /** What the line that is being typed starts with. */

@@ -13,6 +13,8 @@ export interface Bootstrap {
   /** Whose install this is. */
   username: string | null;
   appVersion: string;
+  /** Begin with made-up console output instead of the start screen. */
+  decoyTerminal: boolean;
 }
 
 export interface LoginResult {
@@ -23,6 +25,8 @@ export interface LoginResult {
   textSize: string | null;
   lineStyle: string | null;
   clock: string | null;
+  tickStyle: string | null;
+  hidden: string | null;
   /** The first message that came in since the chat was last open. */
   firstUnreadId: string | null;
   unreadCount: number;
@@ -48,6 +52,8 @@ export interface DeviceOptions {
   startWithSystem: boolean;
   /** Keep the window out of screenshots, recordings and screen sharing. */
   hideFromCapture: boolean;
+  /** Show made-up console output instead of the start screen. */
+  decoyTerminal: boolean;
   autoBackup: boolean;
   /** When the newest automatic backup was made. */
   lastBackup: number | null;

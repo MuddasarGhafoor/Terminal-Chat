@@ -1,11 +1,12 @@
 // Settings, in sections.
 
 import { useState } from "react";
-import { DatabaseBackup, Palette, ShieldCheck } from "lucide-react";
+import { DatabaseBackup, Palette, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { useEscape } from "../hooks/useEscape";
 import type { Look, PanicKey } from "../types";
 import { SettingsAppearance } from "./SettingsAppearance";
 import { SettingsBackup } from "./SettingsBackup";
+import { SettingsGeneral } from "./SettingsGeneral";
 import { SettingsPrivacy } from "./SettingsPrivacy";
 
 interface SettingsDialogProps {
@@ -15,6 +16,10 @@ interface SettingsDialogProps {
   onLookChange: (look: Look) => void;
   onAutoLockChange: (minutes: number) => void;
   onPanicKeyChange: (key: PanicKey) => void;
+  onDecoyChange: (enabled: boolean) => void;
+  notificationsEnabled: boolean;
+  onNotificationsChange: (enabled: boolean) => void;
+  onStarred: () => void;
   onDeleteChat: () => void;
   /** A backup was read; the list on screen is out of date. */
   onRestored: () => void;
@@ -22,6 +27,7 @@ interface SettingsDialogProps {
 }
 
 const SECTIONS = [
+  { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "privacy", label: "Privacy", icon: ShieldCheck },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "backup", label: "Backup", icon: DatabaseBackup },
@@ -30,7 +36,7 @@ const SECTIONS = [
 type Section = (typeof SECTIONS)[number]["id"];
 
 export function SettingsDialog(props: SettingsDialogProps) {
-  const [section, setSection] = useState<Section>("privacy");
+  const [section, setSection] = useState<Section>("general");
   // Something that must not be interrupted is running.
   const [busy, setBusy] = useState(false);
   useEscape(props.onClose, !busy);
@@ -56,12 +62,21 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </button>
             ))}
           </nav>
-          <div className="settings__page" role="tabpanel">
+          {/* Each page begins at its top. */}
+          <div className="settings__page" role="tabpanel" key={section}>
+            {section === "general" && (
+              <SettingsGeneral
+                notificationsEnabled={props.notificationsEnabled}
+                onNotificationsChange={props.onNotificationsChange}
+                onStarred={props.onStarred}
+              />
+            )}
             {section === "privacy" && (
               <SettingsPrivacy
                 autoLock={props.autoLock}
                 onAutoLockChange={props.onAutoLockChange}
                 onPanicKeyChange={props.onPanicKeyChange}
+                onDecoyChange={props.onDecoyChange}
                 onDeleteChat={props.onDeleteChat}
                 onBusy={setBusy}
               />

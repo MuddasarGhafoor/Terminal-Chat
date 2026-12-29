@@ -5,8 +5,9 @@
 import { useEffect, useRef, useState } from "react";
 import { inputPrompt, linePrefix, waitingText } from "@shared/console";
 import { messagePreview } from "@shared/files";
+import { highlightTyped, typedLanguage } from "@shared/highlight";
 import { useCommands, type OuterCommand } from "../hooks/useCommands";
-import { CODE_HINT, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
+import { CODE_KEYS, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
 import type { Look } from "../types";
 import { EmojiDialog } from "./EmojiDialog";
 import { PromptLine } from "./PromptLine";
@@ -22,7 +23,8 @@ export function TerminalInput(props: TerminalInputProps) {
   const fieldRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const [picking, setPicking] = useState(false);
   const composer = useComposer(props, fieldRef);
-  const { text, type, editing, insert, editKey, inCode } = composer;
+  const { text, type, editing, insert, editKey } = composer;
+  const hasCode = text.includes("```");
   const { output, closeOutput, enter, complete } = useCommands(composer, onCommand, () => setPicking(true));
 
   // Typing works from anywhere in the window, also after a dialog was closed.
@@ -53,10 +55,10 @@ export function TerminalInput(props: TerminalInputProps) {
   // It ends where the names of the messages end.
   const prompt = inputPrompt(look.lineStyle, userName)
     .trimEnd()
-    .padStart(linePrefix(look.lineStyle, userName, 0, look.clock).trimEnd().length);
+    .padStart(linePrefix(look.lineStyle, userName, 0, look.clock, !look.hidden.includes("time")).trimEnd().length);
 
   return (
-    <div className="line-input">
+    <div className={`line-input ${hasCode ? "is-code" : ""}`}>
       {waiting > 0 && (
         <div className="line-input__output" role="status">
           {waitingText(waiting)}
@@ -74,18 +76,26 @@ export function TerminalInput(props: TerminalInputProps) {
       )}
       {target && (
         <div className="line-input__target">
-          {editing ? "edit" : `reply to ${target.message.direction === "out" ? userName : peerName}`}:{" "}
-          {messagePreview(target.message.content)}{" "}
+          <span>
+            {editing ? "edit" : `reply to ${target.message.direction === "out" ? userName : peerName}`}:{" "}
+            {messagePreview(target.message.content)}
+          </span>
           <button type="button" onClick={onCancelTarget}>
             [cancel]
           </button>
         </div>
       )}
-      {inCode && <div className="line-input__output">{CODE_HINT}</div>}
+      {hasCode && (
+        <div className="code__bar">
+          <span>{typedLanguage(text) ?? "code"}</span>
+          <span>{CODE_KEYS}</span>
+        </div>
+      )}
       <PromptLine
         prompt={`${prompt} `}
         value={text}
         onChange={type}
+        tokens={hasCode ? highlightTyped(text) : undefined}
         onKeyDown={onKeyDown}
         fieldRef={fieldRef}
         label="Message"

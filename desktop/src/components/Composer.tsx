@@ -9,10 +9,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, File, MapPin, Paperclip, Smile, SendHorizontal, Type, X } from "lucide-react";
 import { waitingText } from "@shared/console";
 import { messagePreview } from "@shared/files";
+import { typedLanguage } from "@shared/highlight";
 import { useCommands, type OuterCommand } from "../hooks/useCommands";
-import { CODE_HINT, FORMATS, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
+import { CODE_KEYS, FORMATS, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
 import type { Theme } from "../types";
 import { EmojiPicker } from "./EmojiPicker";
+
+/** The box grows with the text up to this height; for code up to a part of the window. */
+const MAX_HEIGHT = 160;
+const MAX_CODE_HEIGHT = 0.45;
 
 interface BoxProps extends ComposerProps {
   theme: Theme;
@@ -24,7 +29,8 @@ export function Composer(props: BoxProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [popover, setPopover] = useState<"emoji" | "format" | "attach" | null>(null);
   const composer = useComposer(props, textareaRef);
-  const { text, type, busy, editing, insert, applyFormat, editKey, inCode } = composer;
+  const { text, type, busy, editing, insert, applyFormat, editKey } = composer;
+  const hasCode = text.includes("```");
   const { output, closeOutput, enter, complete } = useCommands(composer, onCommand, () => setPopover("emoji"));
   const anchorRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
@@ -34,8 +40,10 @@ export function Composer(props: BoxProps) {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  }, [text]);
+    const max = hasCode ? Math.max(MAX_HEIGHT, window.innerHeight * MAX_CODE_HEIGHT) : MAX_HEIGHT;
+    // The border is not part of the scroll height.
+    el.style.height = `${Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, max)}px`;
+  }, [text, hasCode]);
 
   // Close the popover on outside click / Escape. Attaching on the next
   // tick avoids the opening click immediately closing it.
@@ -73,7 +81,6 @@ export function Composer(props: BoxProps) {
     }
   };
 
-  const hasCode = text.includes("```");
   const toggle = (which: NonNullable<typeof popover>) => setPopover((open) => (open === which ? null : which));
 
   return (
@@ -141,7 +148,12 @@ export function Composer(props: BoxProps) {
         </div>
       )}
 
-      {inCode && <div className="composer__notice">{CODE_HINT}</div>}
+      {hasCode && (
+        <div className="code__bar">
+          <span>{typedLanguage(text) ?? "code"}</span>
+          <span>{CODE_KEYS}</span>
+        </div>
+      )}
 
       {error && (
         <div className="composer__error" role="alert">
@@ -152,7 +164,7 @@ export function Composer(props: BoxProps) {
       {target && (
         <div className="composer__reply">
           <div className="composer__reply-body">
-            <span className="composer__reply-name">
+            <span className={`composer__reply-name ${!editing && target.message.direction === "in" ? "is-peer" : ""}`}>
               {editing ? "Edit message" : target.message.direction === "out" ? "You" : peerName}
             </span>
             <span className="composer__reply-text">

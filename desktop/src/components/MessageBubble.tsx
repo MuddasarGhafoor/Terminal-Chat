@@ -5,7 +5,7 @@
 import { memo } from "react";
 import { ChevronDown, Pin, Reply, SmilePlus, Star, type LucideIcon } from "lucide-react";
 import { clockTime, linePrefix } from "@shared/console";
-import type { Clock, LineStyle, Message } from "../types";
+import type { Clock, LineStyle, Message, Part, TickStyle } from "../types";
 import {
   analyzeEmoji,
   emojiSizeClass,
@@ -20,8 +20,9 @@ import { MessageTicks } from "./MessageTicks";
 
 export interface BubbleActions {
   onReply: (msg: Message) => void;
-  /** `reactions` opens only the reactions, not the whole menu. */
-  onMenu: (msg: Message, at: MenuPosition, reactions?: boolean) => void;
+  /** `reactions` opens only the reactions, not the whole menu. Without a position it
+      opens in the middle. */
+  onMenu: (msg: Message, at: MenuPosition | null, reactions?: boolean) => void;
   onReact: (msg: Message, emoji: string) => void;
   /** Show the quoted original in the chat. */
   onJumpToMessage: (id: string) => void;
@@ -39,6 +40,9 @@ interface MessageBubbleProps extends BubbleActions {
   /** How a line of the terminal view starts; null shows a bubble. */
   lineStyle: LineStyle | null;
   clock: Clock;
+  tickStyle: TickStyle;
+  /** What is left out beside the message. */
+  hidden: readonly Part[];
   /** The search is at this message. */
   match: boolean;
   flash: boolean;
@@ -52,6 +56,7 @@ function highlight(text: string, query: string): React.ReactNode {
   if (!q) return text;
   const lower = text.toLowerCase();
   const needle = q.toLowerCase();
+  if (!lower.includes(needle)) return text;
   const parts: React.ReactNode[] = [];
   let index = 0;
   let key = 0;
@@ -79,7 +84,7 @@ function renderBody(body: string, query: string, onOpenLink: (url: string) => vo
     if (span.block) {
       return (
         <CodeBlock key={i} code={span.text} lang={span.lang}>
-          {node}
+          {typeof node === "string" ? undefined : node}
         </CodeBlock>
       );
     }
@@ -147,7 +152,9 @@ function Quote({
   return (
     <button type="button" className="bubble__quote" onClick={() => onJump(id)} disabled={!original}>
       {original && (
-        <span className="bubble__quote-name">{original.direction === "out" ? "You" : peerName}</span>
+        <span className={`bubble__quote-name ${original.direction === "in" ? "is-peer" : ""}`}>
+          {original.direction === "out" ? "You" : peerName}
+        </span>
       )}
       <span className="bubble__quote-text">{text}</span>
     </button>
@@ -162,6 +169,8 @@ export const MessageBubble = memo(function MessageBubble({
   peerName,
   lineStyle,
   clock,
+  tickStyle,
+  hidden,
   match,
   flash,
   fresh,
@@ -178,7 +187,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const menuBelow = (e: React.MouseEvent, reactions = false) => {
     const box = e.currentTarget.getBoundingClientRect();
-    onMenu(message, { x: box.left, y: box.bottom + 2 }, reactions);
+    onMenu(message, lineStyle && reactions ? null : { x: box.left, y: box.bottom + 2 }, reactions);
   };
   const action = (word: string, label: string, Icon: LucideIcon, run: (e: React.MouseEvent) => void) => (
     <button type="button" className="bubble__action" onClick={run} title={label} aria-label={label}>
@@ -194,16 +203,19 @@ export const MessageBubble = memo(function MessageBubble({
   );
 
   const out = message.direction === "out";
-  const marks = (
+  const shows = (part: Part) => !hidden.includes(part);
+  const marks = shows("marks") && (
     <>
       {message.pinned && <Pin size={11} aria-label="Pinned" />}
       {message.starred && <Star size={11} fill="currentColor" aria-label="Starred" />}
       {message.edited && !message.deleted && <span>edited</span>}
     </>
   );
-  const time = <span className="bubble__time">{clockTime(message.timestamp, clock)}</span>;
-  const ticks = out && !message.deleted && <MessageTicks status={message.status} />;
-  const reactions = <Reactions message={message} peerName={peerName} onReact={onReact} />;
+  const time = shows("time") && <span className="bubble__time">{clockTime(message.timestamp, clock)}</span>;
+  const ticks = out && !message.deleted && shows("ticks") && (
+    <MessageTicks status={message.status} tickStyle={tickStyle} />
+  );
+  const reactions = shows("reactions") && <Reactions message={message} peerName={peerName} onReact={onReact} />;
   const quote = replyToId && (
     <Quote id={replyToId} original={original} peerName={peerName} onJump={onJumpToMessage} />
   );
@@ -238,33 +250,34 @@ export const MessageBubble = memo(function MessageBubble({
 
   if (lineStyle) {
     // The names on the left and everything about the message on the right are
-    // columns, so the texts of both people begin and end at the same points.
+    // columns, so the texts of both people begin and end at the same points. The
+    // buttons take the place of the whole right side.
     return (
       <div {...row}>
         <div {...bubble}>
           <div className="bubble__line">
             <span className="bubble__author">
-              {linePrefix(lineStyle, out ? userName : peerName, message.timestamp, clock).trimEnd()}{" "}
+              {linePrefix(lineStyle, out ? userName : peerName, message.timestamp, clock, shows("time")).trimEnd()}{" "}
             </span>
             {quote}
             <div className={textClass}>{text}</div>
           </div>
           <div className="bubble__side">
-            {marks}
-            {reactions}
-            <div className="bubble__slot">
-              {/* The other styles have the time on the left. */}
+            <div className="bubble__info">
+              {marks}
+              {reactions}
+              {/* The other style has the time on the left. */}
               {lineStyle === "path" && time}
-              <span className="bubble__ticks">{ticks}</span>
-              {actions}
+              {shows("ticks") && <span className="bubble__ticks">{ticks}</span>}
             </div>
+            {actions}
           </div>
         </div>
       </div>
     );
   }
 
-  const hasReactions = Boolean(message.myReaction || message.peerReaction);
+  const hasReactions = shows("reactions") && Boolean(message.myReaction || message.peerReaction);
   return (
     <div {...row} className={`${row.className} ${hasReactions ? "has-reactions" : ""}`}>
       {out && actions}
@@ -273,11 +286,13 @@ export const MessageBubble = memo(function MessageBubble({
         <div className={textClass}>
           {text}
           {/* Inside the text, so it can sit beside a short last line. */}
-          <span className="bubble__meta">
-            {marks}
-            {time}
-            {ticks}
-          </span>
+          {(time || marks || ticks) && (
+            <span className="bubble__meta">
+              {marks}
+              {time}
+              {ticks}
+            </span>
+          )}
         </div>
         {reactions}
       </div>

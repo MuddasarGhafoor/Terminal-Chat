@@ -7,7 +7,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { parseMessageContent } from "@shared/messageText";
 import { linePrefix } from "@shared/console";
-import type { Clock, LineStyle, Message } from "../types";
+import type { Clock, LineStyle, Message, Part, TickStyle } from "../types";
 import { formatDateSeparator, isDifferentDay } from "../lib/format";
 import { MessageBubble, type BubbleActions } from "./MessageBubble";
 
@@ -37,6 +37,9 @@ interface MessageListProps extends BubbleActions {
   /** The terminal view, and how its lines start; null shows bubbles. */
   lineStyle: LineStyle | null;
   clock: Clock;
+  tickStyle: TickStyle;
+  /** What is left out beside the messages. */
+  hidden: readonly Part[];
   /** What comes right below the newest message. */
   children?: React.ReactNode;
   /** Message to scroll to and highlight for a moment. */
@@ -67,6 +70,8 @@ export function MessageList({
   peerName,
   lineStyle,
   clock,
+  tickStyle,
+  hidden,
   children,
   flashId,
   onLoadOlder,
@@ -175,14 +180,26 @@ export function MessageList({
 
   /** The names of both people take as much room as the longer one. */
   const nameWidth =
-    lineStyle && Math.max(...[userName, peerName].map((name) => linePrefix(lineStyle, name, 0, clock).trimEnd().length));
+    lineStyle &&
+    Math.max(
+      ...[userName, peerName].map(
+        (name) => linePrefix(lineStyle, name, 0, clock, !hidden.includes("time")).trimEnd().length
+      )
+    );
 
   return (
     <div className="messages-area">
       <div className="messages" ref={scrollRef} onScroll={onScroll}>
         <div
           className="messages__inner"
-          style={nameWidth ? ({ "--name-width": `${nameWidth + 1}ch` } as React.CSSProperties) : undefined}
+          style={
+            nameWidth
+              ? ({
+                  "--name-width": `${nameWidth + 1}ch`,
+                  "--time-width": clock === "12" ? "8ch" : "5ch",
+                } as React.CSSProperties)
+              : undefined
+          }
         >
           {loaded && messages.length === 0 && (
             <div className="messages__empty">No messages yet. Say hello, end-to-end encrypted.</div>
@@ -193,7 +210,7 @@ export function MessageList({
             const replyToId = parseMessageContent(msg.content).replyToId;
             return (
               <Fragment key={msg.id}>
-                {lineStyle !== "full" && (!prev || isDifferentDay(prev.timestamp, msg.timestamp)) && (
+                {(!prev || isDifferentDay(prev.timestamp, msg.timestamp)) && (
                   <div className="day-separator">
                     <span>{formatDateSeparator(msg.timestamp)}</span>
                   </div>
@@ -211,6 +228,8 @@ export function MessageList({
                   peerName={peerName}
                   lineStyle={lineStyle}
                   clock={clock}
+                  tickStyle={tickStyle}
+                  hidden={hidden}
                   match={msg.id === matchId}
                   flash={msg.id === flashId}
                   fresh={fresh.has(msg.id)}

@@ -67,6 +67,7 @@ interface ChatProps {
   onLookChange: (look: Look) => void;
   onAutoLockChange: (minutes: number) => void;
   onPanicKeyChange: (key: PanicKey) => void;
+  onDecoyChange: (enabled: boolean) => void;
   onLock: () => void;
 }
 
@@ -84,6 +85,7 @@ export function Chat({
   onLookChange,
   onAutoLockChange,
   onPanicKeyChange,
+  onDecoyChange,
   onLock,
 }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -103,7 +105,7 @@ export function Chat({
   // Goes up whenever stored messages change, so an open search runs again.
   const [revision, setRevision] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(openSettings ? { kind: "settings" } : null);
-  const [menu, setMenu] = useState<{ message: Message; at: MenuPosition; reactions: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ message: Message; at: MenuPosition | null; reactions: boolean } | null>(null);
   const [pinned, setPinned] = useState<Message[]>([]);
   // Goes up whenever the pinned messages may have changed.
   const [pinRevision, setPinRevision] = useState(0);
@@ -422,7 +424,7 @@ export function Chat({
   const handleReply = useCallback((message: Message) => setTarget({ kind: "reply", message }), []);
   const cancelTarget = useCallback(() => setTarget(null), []);
   const openMenu = useCallback(
-    (message: Message, at: MenuPosition, reactions = false) => setMenu({ message, at, reactions }),
+    (message: Message, at: MenuPosition | null, reactions = false) => setMenu({ message, at, reactions }),
     []
   );
   /** Run a command that changes a message, and show the result. */
@@ -653,6 +655,8 @@ export function Chat({
         peerName={session.peerUsername}
         lineStyle={terminal ? look.lineStyle : null}
         clock={look.clock}
+        tickStyle={look.tickStyle}
+        hidden={look.hidden}
         flashId={flashId}
         onLoadOlder={loadOlder}
         onReply={handleReply}
@@ -759,6 +763,10 @@ export function Chat({
           onLookChange={onLookChange}
           onAutoLockChange={onAutoLockChange}
           onPanicKeyChange={onPanicKeyChange}
+          onDecoyChange={onDecoyChange}
+          notificationsEnabled={notificationsEnabled}
+          onNotificationsChange={changeNotifications}
+          onStarred={() => setDialog({ kind: "starred" })}
           onDeleteChat={() => setDialog({ kind: "deleteChat" })}
           onRestored={() => void loadNewest()}
           onClose={closeDialog}

@@ -14,7 +14,8 @@ export interface MenuPosition {
 
 interface MessageMenuProps {
   message: Message;
-  at: MenuPosition;
+  /** Where the mouse is; null puts it in the middle of the window. */
+  at: MenuPosition | null;
   /** Show only the reactions. */
   reactionsOnly: boolean;
   onClose: () => void;
@@ -33,20 +34,28 @@ interface MessageMenuProps {
 
 const MARGIN = 8;
 
+/** Begin exactly at the mouse. Without room there, end at it instead. */
+function beside(at: number, size: number, room: number): number {
+  if (at + size + MARGIN <= room) return at;
+  if (at - size >= MARGIN) return at - size;
+  return Math.max(MARGIN, room - size - MARGIN);
+}
+
 export function MessageMenu(props: MessageMenuProps) {
   const { message, at, onClose } = props;
   const { file } = parseMessageContent(message.content);
   const ref = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState(at);
+  const [position, setPosition] = useState({ left: 0, top: 0, transformOrigin: "" });
 
-  // Keep the menu inside the window, and let the keyboard reach it.
+  // Keep the menu inside the window, let it grow from the mouse, and let the
+  // keyboard reach it.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setPosition({
-      x: Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN)),
-      y: Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN)),
-    });
+    const { innerWidth, innerHeight } = window;
+    const left = at ? beside(at.x, el.offsetWidth, innerWidth) : (innerWidth - el.offsetWidth) / 2;
+    const top = at ? beside(at.y, el.offsetHeight, innerHeight) : (innerHeight - el.offsetHeight) / 2;
+    setPosition({ left, top, transformOrigin: at ? `${at.x - left}px ${at.y - top}px` : "center" });
     el.querySelector("button")?.focus();
   }, [at]);
 
@@ -99,7 +108,7 @@ export function MessageMenu(props: MessageMenuProps) {
   };
 
   return (
-    <div className="menu" role="menu" ref={ref} style={{ left: position.x, top: position.y }}>
+    <div className="menu" role="menu" ref={ref} style={position}>
       {!message.deleted && (
         <ReactionRow
           message={message}

@@ -3,6 +3,8 @@
 // text, so selecting, pasting and clicking into it work as usual.
 
 import { useState } from "react";
+import type { CodeToken } from "@shared/highlight";
+import { CodeText } from "./CodeText";
 
 interface PromptLineProps {
   prompt: string;
@@ -12,6 +14,8 @@ interface PromptLineProps {
   fieldRef: React.RefObject<HTMLTextAreaElement & HTMLInputElement>;
   label: string;
   maxLength: number;
+  /** The text in colours. */
+  tokens?: readonly CodeToken[];
   /** A password: shown as stars. */
   secret?: boolean;
   disabled?: boolean;
@@ -25,6 +29,7 @@ export function PromptLine({
   fieldRef,
   label,
   maxLength,
+  tokens,
   secret = false,
   disabled = false,
 }: PromptLineProps) {
@@ -34,6 +39,7 @@ export function PromptLine({
   // The whole character under the cursor, also when it is an emoji.
   const under = shown.codePointAt(at);
   const char = under === undefined || under === 10 ? "" : String.fromCodePoint(under);
+  const colored = tokens ?? [{ text: shown, kind: "plain" } as const];
 
   const field = {
     ref: fieldRef,
@@ -61,9 +67,9 @@ export function PromptLine({
       </span>
       <div className="prompt-line__input">
         <div className="prompt-line__text" aria-hidden>
-          {shown.slice(0, at)}
+          <CodeText tokens={colored} to={at} />
           {!disabled && <span className="prompt-line__cursor">{char || " "}</span>}
-          {shown.slice(at + char.length)}
+          <CodeText tokens={colored} from={at + char.length} />
         </div>
         {secret ? <input type="password" {...field} /> : <textarea rows={1} {...field} />}
       </div>

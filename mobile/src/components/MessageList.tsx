@@ -184,9 +184,7 @@ export function MessageList({
 
       {filtered.map((msg, i) => {
         const prev = filtered[i - 1];
-        const showSeparator =
-          !(colors.terminal && lineStyle === 'full') &&
-          (!prev || isDifferentDay(prev.timestamp, msg.timestamp));
+        const showSeparator = !prev || isDifferentDay(prev.timestamp, msg.timestamp);
         return (
           <View key={msg.id} onLayout={e => onRowLayout(msg.id, e)}>
             {showSeparator && (

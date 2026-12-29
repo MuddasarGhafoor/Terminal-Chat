@@ -1,13 +1,15 @@
-// Settings: hiding the chat, the password, deleting everything, and the log file.
+// Settings: locking and hiding the chat, the password, and deleting everything.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, errorText } from "../api";
-import type { DeviceOptions, PanicKey } from "../types";
+import { useDeviceOptions } from "../hooks/useDeviceOptions";
+import type { PanicKey } from "../types";
 
 interface SettingsPrivacyProps {
   autoLock: number;
   onAutoLockChange: (minutes: number) => void;
   onPanicKeyChange: (key: PanicKey) => void;
+  onDecoyChange: (enabled: boolean) => void;
   onDeleteChat: () => void;
   onBusy: (busy: boolean) => void;
 }
@@ -20,24 +22,9 @@ const ON_WINDOWS = navigator.userAgent.includes("Windows");
 const ON_LINUX = navigator.userAgent.includes("Linux");
 
 export function SettingsPrivacy(props: SettingsPrivacyProps) {
-  const [options, setOptions] = useState<DeviceOptions | null>(null);
+  const { options, error, change } = useDeviceOptions();
   const [changing, setChanging] = useState(false);
   const [result, setResult] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.getDeviceOptions().then(setOptions, (err) => setError(errorText(err)));
-  }, []);
-
-  const change = async (command: Promise<void>) => {
-    setError(null);
-    try {
-      await command;
-      setOptions(await api.getDeviceOptions());
-    } catch (err) {
-      setError(errorText(err));
-    }
-  };
 
   if (changing) {
     return (
@@ -121,22 +108,20 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
       )}
 
       <label className="setting">
-        <span>Keep running in the tray when the window is closed</span>
+        <span>
+          Hide behind a busy terminal
+          <span className="setting__hint">
+            Made-up system messages instead of the start screen. Ctrl+C ends them.
+          </span>
+        </span>
         <input
           type="checkbox"
-          checked={options?.closeToTray ?? false}
+          checked={options?.decoyTerminal ?? false}
           disabled={!options}
-          onChange={(e) => void change(api.setCloseToTray(e.target.checked))}
-        />
-      </label>
-
-      <label className="setting">
-        <span>Start with Windows, in the tray</span>
-        <input
-          type="checkbox"
-          checked={options?.startWithSystem ?? false}
-          disabled={!options}
-          onChange={(e) => void change(api.setStartWithSystem(e.target.checked))}
+          onChange={(e) => {
+            props.onDecoyChange(e.target.checked);
+            void change(api.setDecoyTerminal(e.target.checked));
+          }}
         />
       </label>
 
@@ -161,16 +146,6 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
         </span>
         <button type="button" className="btn btn--danger-outline" onClick={props.onDeleteChat}>
           Delete chat
-        </button>
-      </div>
-
-      <div className="setting">
-        <span>
-          Log file
-          <span className="setting__hint">Technical events and errors, never messages or passwords.</span>
-        </span>
-        <button type="button" className="btn btn--ghost" onClick={() => void change(api.showFile("log"))}>
-          Show in folder
         </button>
       </div>
 

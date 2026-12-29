@@ -43,7 +43,7 @@ presence, lock).
 | `backup.rs` | The encrypted backup file. |
 | `auto_backup.rs` | Automatic backups at midnight and on closing. |
 | `window.rs` | Showing and hiding the window, also from screenshots, and the tray icon. |
-| `settings.rs` | Settings of this device (notifications, close to tray, panic key, backups). |
+| `settings.rs` | Settings of this device (notifications, close to tray, panic key, busy terminal, backups). |
 | `notifications.rs` | Content-free notifications. |
 | `badge.rs` | The number of new messages on the taskbar and tray icons. |
 | `log_file.rs` | The log file with technical events. |
@@ -61,7 +61,8 @@ line) or `Composer.tsx` (the message box). Both share `hooks/useComposer.ts` (te
 code) and `hooks/useCommands.ts`, and the two consoles share `PromptLine.tsx`. Around them:
 `TopBar.tsx` (peer presence + actions + search),
 `MessageMenu.tsx`, `PinnedBar.tsx`, `StarredDialog.tsx`, `SettingsDialog.tsx` with
-one file per section, and `Setup.tsx` (first run). Files are drawn by `FileMessage.tsx`
+one file per section. The questions of the first run are in `hooks/useSetup.ts`, the
+made-up output of the busy terminal in `DecoyTerminal.tsx` and `lib/decoyFeed.ts`. Files are drawn by `FileMessage.tsx`
 (as text or with a preview) and `FileDialog.tsx`, added by `lib/sendFiles.ts` and moved
 between the two apps by `lib/transfers.ts`. The reply/emoji/link/formatting
 logic (`messageText`) and the words and commands of the terminal (`console`) are
@@ -82,7 +83,7 @@ an install is comes from its **config directory**, resolved in this order:
    the user is decided when the installer is built, so nothing is copied
    afterward.
 3. **The OS per-app config directory** (e.g. `%APPDATA%\<identifier>\` on Windows)
-   - written by the setup screen, which appears when an install has no account in
+   - written by the command `setup`, for when an install has no account in
    any of these places.
 
 When you build all four apps at once, each desktop installer also gets a distinct

@@ -27,12 +27,20 @@ export const TEXT_SIZES = { small: 0.9, normal: 1, large: 1.15, huge: 1.35 } as 
 export type TextSize = keyof typeof TEXT_SIZES;
 
 /** What a line of the terminal view starts with, see linePrefix. */
-export type LineStyle = "full" | "path" | "short";
-export const LINE_STYLES: readonly LineStyle[] = ["path", "full", "short"];
+export type LineStyle = "path" | "short";
+export const LINE_STYLES: readonly LineStyle[] = ["path", "short"];
 
 /** How times are written: 6:06 PM or 18:06. */
 export type Clock = "12" | "24";
 export const CLOCKS: readonly Clock[] = ["12", "24"];
+
+/** What tells that a message arrived: one to three ticks, or a dot in three colours. */
+export type TickStyle = "ticks" | "dots";
+export const TICK_STYLES: readonly TickStyle[] = ["ticks", "dots"];
+
+/** What can be left out beside the messages. "marks" are edited, pinned and starred. */
+export type Part = "time" | "ticks" | "reactions" | "marks";
+export const PARTS: readonly Part[] = ["time", "ticks", "reactions", "marks"];
 
 /** How the chat looks on one device. */
 export interface Look {
@@ -41,6 +49,8 @@ export interface Look {
   textSize: TextSize;
   lineStyle: LineStyle;
   clock: Clock;
+  tickStyle: TickStyle;
+  hidden: readonly Part[];
 }
 export const DEFAULT_LOOK: Look = {
   theme: "terminal",
@@ -48,6 +58,8 @@ export const DEFAULT_LOOK: Look = {
   textSize: "normal",
   lineStyle: "path",
   clock: "12",
+  tickStyle: "ticks",
+  hidden: [],
 };
 
 /** The value when it is one of the choices, or else the fallback. */
@@ -66,6 +78,9 @@ export function lookFrom(saved: Partial<Record<keyof Look, unknown>>): Look {
     textSize: oneOf(Object.keys(TEXT_SIZES) as TextSize[], saved.textSize, DEFAULT_LOOK.textSize),
     lineStyle: oneOf(LINE_STYLES, saved.lineStyle, DEFAULT_LOOK.lineStyle),
     clock: oneOf(CLOCKS, saved.clock, DEFAULT_LOOK.clock),
+    tickStyle: oneOf(TICK_STYLES, saved.tickStyle, DEFAULT_LOOK.tickStyle),
+    // Saved as "time,ticks".
+    hidden: PARTS.filter((part) => String(saved.hidden ?? "").split(",").includes(part)),
   };
 }
 

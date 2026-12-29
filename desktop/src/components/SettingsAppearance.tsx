@@ -1,16 +1,22 @@
-// Settings: the view, clock, accent colour and text size.
+// Settings: the view, what is shown beside the messages, clock, accent colour and
+// text size.
 
 import { clockTime, linePrefix } from "@shared/console";
 import {
   ACCENTS,
   CLOCKS,
   LINE_STYLES,
+  PARTS,
+  STATUS,
   TEXT_SIZES,
   THEMES,
+  TICK_STYLES,
   type Look,
+  type Part,
   type TextSize,
   type Theme,
 } from "../types";
+import { MessageTicks } from "./MessageTicks";
 
 interface SettingsAppearanceProps {
   look: Look;
@@ -30,9 +36,20 @@ const SIZE_NAMES: Record<TextSize, string> = {
   huge: "Very large",
 };
 
+const PART_NAMES: Record<Part, string> = {
+  time: "Time",
+  ticks: "Ticks",
+  reactions: "Reactions",
+  marks: "Edited, pin and star",
+};
+
 const EXAMPLE_TIME = Date.now();
 
 export function SettingsAppearance({ look, userName, onChange }: SettingsAppearanceProps) {
+  const { hidden } = look;
+  const showTime = !hidden.includes("time");
+  const showPart = (part: Part, show: boolean) =>
+    onChange({ ...look, hidden: PARTS.filter((p) => (p === part ? !show : hidden.includes(p))) });
   return (
     <>
       <div className="setting setting--stacked" role="radiogroup" aria-label="View">
@@ -70,12 +87,66 @@ export function SettingsAppearance({ look, userName, onChange }: SettingsAppeara
                 className={`size-choice ${lineStyle === look.lineStyle ? "is-active" : ""}`}
                 onClick={() => onChange({ ...look, lineStyle })}
               >
-                {linePrefix(lineStyle, userName, EXAMPLE_TIME, look.clock).trimEnd()} message
+                {linePrefix(lineStyle, userName, EXAMPLE_TIME, look.clock, showTime).trimEnd()} message
               </button>
             ))}
           </div>
         </div>
       )}
+
+      <div className="setting setting--stacked" role="group" aria-label="Show with every message">
+        <span>Show with every message</span>
+        <div className="checks">
+          <label>
+            <input
+              type="checkbox"
+              checked={hidden.length === 0}
+              ref={(el) => {
+                if (el) el.indeterminate = hidden.length > 0 && hidden.length < PARTS.length;
+              }}
+              onChange={() => onChange({ ...look, hidden: hidden.length ? [] : PARTS })}
+            />
+            All
+          </label>
+          {PARTS.map((part) => (
+            <label key={part}>
+              <input
+                type="checkbox"
+                checked={!hidden.includes(part)}
+                onChange={(e) => showPart(part, e.target.checked)}
+              />
+              {PART_NAMES[part]}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div className="setting setting--stacked" role="radiogroup" aria-label="Ticks">
+        <span>
+          Ticks
+          <span className="setting__hint">Sent, arrived, and read.</span>
+        </span>
+        <div className="choices">
+          {TICK_STYLES.map((tickStyle) => (
+            <button
+              key={tickStyle}
+              type="button"
+              role="radio"
+              aria-checked={tickStyle === look.tickStyle}
+              aria-label={tickStyle === "dots" ? "Dots" : "Ticks"}
+              className={`size-choice size-choice--ticks ${tickStyle === look.tickStyle ? "is-active" : ""}`}
+              onClick={() => onChange({ ...look, tickStyle })}
+            >
+              <span>
+                {[STATUS.SENT, STATUS.DELIVERED, STATUS.READ].map((status) => (
+                  <MessageTicks key={status} status={status} tickStyle={tickStyle} />
+                ))}
+              </span>
+              {tickStyle === "dots" ? "Dots" : "Ticks"}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="setting setting--stacked" role="radiogroup" aria-label="Clock">
         <span>Clock</span>

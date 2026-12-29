@@ -3,7 +3,8 @@
 // Left side  : the peer's name and their live presence (Online / Offline /
 //              last seen) - no avatar.
 // Right side : the actions (search, starred, notifications, view, settings,
-//              lock): icons with hover tooltips, or words in the terminal view.
+//              lock) as icons with hover tooltips. The terminal view has only
+//              search, settings and lock, as words; the rest is in the settings.
 //              Activating search swaps them for a search input that lives inside
 //              the bar, with the number of matches and steps through them.
 
@@ -92,17 +93,16 @@ export function TopBar({
     if (searchOpen) searchRef.current?.focus();
   }, [searchOpen]);
 
-  const actions: { word: string; label: string; icon: LucideIcon; run: () => void }[] = [
+  /** `word` is there for what the terminal view shows too. */
+  const actions: { word?: string; label: string; icon: LucideIcon; run: () => void }[] = [
     { word: "search", label: "Search", icon: Search, run: onToggleSearch },
-    { word: "starred", label: "Starred messages", icon: Star, run: onStarred },
+    { label: "Starred messages", icon: Star, run: onStarred },
     {
-      word: notificationsEnabled ? "alerts:on" : "alerts:off",
       label: notificationsEnabled ? "Disable notifications" : "Enable notifications",
       icon: notificationsEnabled ? Bell : BellOff,
       run: onToggleNotifications,
     },
     {
-      word: "view",
       label: nextTheme === "terminal" ? "Terminal view" : `Bubbles, ${nextTheme}`,
       icon: SunMoon,
       run: () => onThemeChange(nextTheme),
@@ -179,7 +179,7 @@ export function TopBar({
         </div>
       ) : (
         <div className="topbar__actions">
-          {actions.map(({ word, label, icon: Icon, run }) => (
+          {(terminal ? actions.filter((action) => action.word) : actions).map(({ word, label, icon: Icon, run }) => (
             <button
               key={label}
               type="button"

@@ -39,7 +39,16 @@ use crate::ws_client;
 const AUTH_FAILURE_DELAY: Duration = Duration::from_millis(750);
 
 /// Settings keys the frontend is allowed to touch.
-const ALLOWED_SETTINGS: &[&str] = &["theme", "accent", "text_size", "line_style", "clock", "auto_lock_minutes"];
+const ALLOWED_SETTINGS: &[&str] = &[
+    "theme",
+    "accent",
+    "text_size",
+    "line_style",
+    "clock",
+    "tick_style",
+    "hidden",
+    "auto_lock_minutes",
+];
 
 /// Largest page of history the UI can ask for.
 const MAX_PAGE: usize = 500;
@@ -57,12 +66,14 @@ fn now_ms() -> i64 {
 #[serde(rename_all = "camelCase")]
 pub struct Bootstrap {
     pub configured: bool,
-    /// A fresh install without an account: show the setup screen.
+    /// A fresh install without an account: offer the setup.
     pub needs_setup: bool,
     pub config_error: Option<String>,
     /// Whose install this is, for the prompt of the start screen.
     pub username: Option<String>,
     pub app_version: String,
+    /// Begin with made-up console output instead of the start screen.
+    pub decoy_terminal: bool,
 }
 
 #[derive(Serialize)]
@@ -75,6 +86,8 @@ pub struct LoginResult {
     pub text_size: Option<String>,
     pub line_style: Option<String>,
     pub clock: Option<String>,
+    pub tick_style: Option<String>,
+    pub hidden: Option<String>,
     /// The first message that came in since the chat was last open.
     pub first_unread_id: Option<String>,
     pub unread_count: i64,
@@ -100,6 +113,7 @@ pub struct DeviceOptions {
     pub lock_with_system: bool,
     pub start_with_system: bool,
     pub hide_from_capture: bool,
+    pub decoy_terminal: bool,
     pub auto_backup: bool,
     /// When the newest automatic backup was made, in ms since the epoch.
     pub last_backup: Option<i64>,
@@ -120,6 +134,7 @@ pub fn get_bootstrap(app: AppHandle, state: State<'_, AppState>) -> Bootstrap {
         config_error,
         username,
         app_version: app.package_info().version.to_string(),
+        decoy_terminal: state.device_settings().decoy_terminal,
     }
 }
 
@@ -225,6 +240,8 @@ fn login_result(state: &AppState, session: &Session) -> AppResult<LoginResult> {
         text_size: setting("text_size")?,
         line_style: setting("line_style")?,
         clock: setting("clock")?,
+        tick_style: setting("tick_style")?,
+        hidden: setting("hidden")?,
         first_unread_id,
         unread_count,
         peer_presence: state.peer_presence().as_str().to_string(),
@@ -594,6 +611,7 @@ pub fn get_device_options(app: AppHandle, state: State<'_, AppState>) -> DeviceO
         lock_with_system: settings.lock_with_system,
         start_with_system: app.autolaunch().is_enabled().unwrap_or(false),
         hide_from_capture: settings.hide_from_capture,
+        decoy_terminal: settings.decoy_terminal,
         auto_backup: settings.auto_backup,
         last_backup,
         panic_key: settings.panic_key,
@@ -621,6 +639,11 @@ pub fn set_lock_with_system(app: AppHandle, enabled: bool) {
 pub fn set_hide_from_capture(app: AppHandle, enabled: bool) {
     update_settings(&app, |s| s.hide_from_capture = enabled);
     window::apply_capture_setting(&app);
+}
+
+#[tauri::command]
+pub fn set_decoy_terminal(app: AppHandle, enabled: bool) {
+    update_settings(&app, |s| s.decoy_terminal = enabled);
 }
 
 #[tauri::command]
@@ -763,6 +786,13 @@ pub async fn create_accounts(
 #[tauri::command]
 pub fn import_setup(app: AppHandle, state: State<'_, AppState>, content: String) -> AppResult<()> {
     use_account(&state, setup::import_file(&app, &content)?);
+    Ok(())
+}
+
+/// The same, with the path of the file as it was typed.
+#[tauri::command]
+pub fn import_setup_file(app: AppHandle, state: State<'_, AppState>, path: String) -> AppResult<()> {
+    use_account(&state, setup::import_path(&app, &path)?);
     Ok(())
 }
 
