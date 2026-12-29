@@ -301,13 +301,15 @@ which the relay itself does not do).
 
 ### Why these settings
 
-- `fly.toml` keeps one machine always running (`auto_stop_machines = false`,
-  `min_machines_running = 1`) and forces HTTPS (`force_https = true`, i.e. `wss://`
-  only). It sets `TERMINALCHAT_RELAY_BIND = "0.0.0.0:8080"` so the relay listens on
-  the internal port Fly maps public `443` to.
+- `fly.toml` keeps a started machine running (`auto_stop_machines = 'off'`) and
+  leaves a stopped one stopped (`auto_start_machines = false`), so no visitor can
+  start it, and its costs, by accident. Start it again with `fly machine start`.
+  It forces HTTPS (`force_https = true`, i.e. `wss://` only) and sets
+  `TERMINALCHAT_RELAY_BIND = "0.0.0.0:8080"` so the relay listens on the internal
+  port Fly maps public `443` to.
 - The `Dockerfile` builds only the relay crate and bakes in
   `config/relay.config.json` - which holds only token **digests**, so it is safe to
-  ship.
+  ship. `.dockerignore` keeps the private files of both users out of the upload.
 
 ### Steps (from the repo root)
 

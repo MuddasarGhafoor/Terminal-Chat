@@ -1,6 +1,15 @@
 target/
 **/node_modules/
 desktop/dist/
-mobile/android/
+mobile/
 *.log
 .git/
+
+# Private files of the two users. The relay needs only its own file, which holds
+# nothing but token digests.
+config/*
+!config/relay.config.json
+desktop/src-tauri/bundled-config/
+dist-apps/
+.env
+.env.*
