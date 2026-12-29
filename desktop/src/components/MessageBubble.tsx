@@ -5,7 +5,7 @@
 import { memo } from "react";
 import { ChevronDown, Pencil, Pin, Reply, SmilePlus, Star, type LucideIcon } from "lucide-react";
 import { clockTime } from "@shared/console";
-import type { Clock, Message, Part, TickStyle } from "../types";
+import type { Clock, Message, Part, Side, TickStyle } from "../types";
 import {
   analyzeEmoji,
   emojiSizeClass,
@@ -16,7 +16,7 @@ import {
 import { messagePreview, parseLocation } from "@shared/files";
 import { CodeBlock } from "./CodeBlock";
 import { FileMessage, LocationMessage, type FileAction } from "./FileMessage";
-import { LineStart } from "./LineStart";
+import { LineEnd, LineStart } from "./LineStart";
 import { keepFocus, LongText } from "./LongText";
 import type { MenuPosition } from "./MessageMenu";
 import { MessageTicks } from "./MessageTicks";
@@ -45,6 +45,8 @@ interface MessageBubbleProps extends BubbleActions {
   tickStyle: TickStyle;
   /** What is left out beside the message. */
   hidden: readonly Part[];
+  /** Where time and dot are in the terminal view. */
+  timeSide: Side;
   /** The search is at this message. */
   match: boolean;
   flash: boolean;
@@ -229,6 +231,7 @@ export const MessageBubble = memo(function MessageBubble({
   clock,
   tickStyle,
   hidden,
+  timeSide,
   match,
   flash,
   fresh,
@@ -297,12 +300,16 @@ export const MessageBubble = memo(function MessageBubble({
     // What a line starts with is made of columns, so the texts of both people begin at
     // the same point. The buttons are beside the last line of the text. The marks are a
     // column of their own at the edge, which pointing at the message does not change.
+    // The buttons begin right beside them, and the text has the same room in every line.
+    const look = { clock, hidden, timeSide };
+    const edited = message.edited && !message.deleted;
+    const marks = [message.starred, message.pinned, edited].filter(Boolean).length;
     return (
-      <div {...row}>
+      <div {...row} style={shows("marks") ? ({ "--marks": marks } as React.CSSProperties) : undefined}>
         <div {...bubble}>
           <div className="bubble__line">
             <span className="bubble__author">
-              <LineStart name={out ? userName : peerName} clock={clock} hidden={hidden} message={message} />
+              <LineStart name={out ? userName : peerName} look={look} message={message} />
             </span>
             {quote}
             <div className={textClass}>{text}</div>
@@ -318,25 +325,28 @@ export const MessageBubble = memo(function MessageBubble({
             {more}
           </div>
         </div>
-        {shows("marks") && (
-          <div className="bubble__marks" onContextMenu={bubble.onContextMenu}>
-            {message.starred && (
-              <span title="Starred">
-                <Star size="1em" fill="currentColor" aria-label="Starred" />
-              </span>
-            )}
-            {message.pinned && (
-              <span title="Pinned">
-                <Pin size="1em" aria-label="Pinned" />
-              </span>
-            )}
-            {message.edited && !message.deleted && (
-              <span title="Edited">
-                <Pencil size="1em" aria-label="Edited" />
-              </span>
-            )}
-          </div>
-        )}
+        <div className="bubble__edge" onContextMenu={bubble.onContextMenu}>
+          {shows("marks") && (
+            <>
+              {message.starred && (
+                <span className="bubble__mark" title="Starred">
+                  <Star size="1em" fill="currentColor" aria-label="Starred" />
+                </span>
+              )}
+              {message.pinned && (
+                <span className="bubble__mark" title="Pinned">
+                  <Pin size="1em" aria-label="Pinned" />
+                </span>
+              )}
+              {edited && (
+                <span className="bubble__mark" title="Edited">
+                  <Pencil size="1em" aria-label="Edited" />
+                </span>
+              )}
+            </>
+          )}
+          <LineEnd look={look} message={message} />
+        </div>
       </div>
     );
   }

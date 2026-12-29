@@ -1826,13 +1826,7 @@ audio.media {
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
 }
-/* A large window has two columns of boxes. */
-.settings__groups {
-  columns: 2 540px;
-  column-gap: 24px;
-}
 .settings-group {
-  break-inside: avoid;
   margin-bottom: 24px;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
@@ -1908,6 +1902,10 @@ audio.media {
 }
 .size-choice--ticks {
   width: 108px;
+}
+.size-choice--side {
+  width: auto;
+  padding: 8px 14px;
 }
 .size-choice--ticks > span {
   display: flex;
@@ -2148,6 +2146,7 @@ audio.media {
    marks. All but the text have a fixed width, so they form columns. */
 :root[data-theme="terminal"] .bubble-row {
   --line-height: calc(20px * var(--text-scale));
+  --mark-width: calc(20px * var(--text-scale));
   display: flex;
   align-items: stretch;
   margin: 0;
@@ -2187,10 +2186,15 @@ audio.media {
 .line-start {
   color: var(--fg-faint);
 }
-.line-start .tick-dot {
+.line-start .tick-dot,
+.line-end .tick-dot {
   width: 1ch;
   height: 1ch;
+  margin-right: 1ch;
   vertical-align: 0;
+}
+.line-end .tick-dot {
+  margin: 0 0 0 1ch;
 }
 /* Grey, yellow and blue, easy to tell apart when they are this small. */
 :root[data-theme="terminal"] .tick-dot.is-delivered {
@@ -2202,24 +2206,28 @@ audio.media {
 :root[data-theme="terminal"] .bubble__text {
   display: inline;
 }
-/* Edited, pinned, starred: beside each other, beginning at the edge. The column is as
-   wide as all three, so it is the same for every line. */
-.bubble__marks {
+/* Edited, pinned, starred: beside each other, beginning at the edge, or beside time and
+   dot when those are there. */
+.bubble__edge {
   display: flex;
   flex-shrink: 0;
   align-self: flex-end;
-  align-items: center;
-  justify-content: flex-end;
-  width: 4.8em;
   height: var(--line-height);
-  margin-left: 2.5ch;
   color: var(--fg-dim);
+  line-height: var(--line-height);
+  user-select: none;
+}
+.bubble__mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--mark-width);
   font-size: 0.93em;
 }
-.bubble__marks span {
-  display: flex;
-  justify-content: center;
-  width: 1.6em;
+.line-end {
+  margin-left: 0.5ch;
+  color: var(--fg-faint);
+  white-space: pre;
 }
 .bubble__reacted {
   height: var(--line-height);
@@ -2227,7 +2235,7 @@ audio.media {
   user-select: none;
 }
 /* The buttons and marks stay beside the text. */
-.bubble-row:has(.bubble__reacted) :is(.bubble__line + .bubble__actions, .bubble__marks) {
+.bubble-row:has(.bubble__reacted) :is(.bubble__line + .bubble__actions, .bubble__edge) {
   margin-bottom: var(--line-height);
 }
 .reacted {
@@ -2275,14 +2283,15 @@ audio.media {
 .reacted:focus-visible .reacted__list {
   display: flex;
 }
-/* Exactly wide enough for the three buttons, which show up here. */
+/* Exactly wide enough for the three buttons, which show up here. The room of the marks a
+   line does not have is left of them. */
 :root[data-theme="terminal"] .bubble__actions {
   align-self: flex-end;
   justify-content: flex-end;
   gap: 4px;
   width: calc(20ch + 8px);
   height: var(--line-height);
-  margin-left: 2ch;
+  margin-left: calc(3ch + (3 - var(--marks, 3)) * var(--mark-width));
   font-size: 0.86em;
   white-space: nowrap;
   user-select: none;

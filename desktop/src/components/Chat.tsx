@@ -662,6 +662,7 @@ export function Chat({
         clock={look.clock}
         tickStyle={look.tickStyle}
         hidden={look.hidden}
+        timeSide={look.timeSide}
         flashId={flashId}
         onLoadOlder={loadOlder}
         onReply={handleReply}

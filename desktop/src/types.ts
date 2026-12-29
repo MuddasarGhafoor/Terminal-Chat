@@ -20,12 +20,8 @@ export interface Bootstrap {
 export interface LoginResult {
   username: string;
   peerUsername: string;
-  theme: string | null;
-  accent: string | null;
-  textSize: string | null;
-  clock: string | null;
-  tickStyle: string | null;
-  hidden: string | null;
+  /** What was saved about the look, see lib/looks.ts. */
+  look: Record<string, string>;
   /** The first message that came in since the chat was last open. */
   firstUnreadId: string | null;
   unreadCount: number;

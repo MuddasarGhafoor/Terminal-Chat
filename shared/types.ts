@@ -42,6 +42,10 @@ export const TICK_STYLES: readonly TickStyle[] = ["ticks", "dots"];
 export type Part = "time" | "ticks" | "reactions" | "marks";
 export const PARTS: readonly Part[] = ["time", "ticks", "reactions", "marks"];
 
+/** Where time and dot are in a line of the terminal view. On the desktop only. */
+export type Side = "left" | "right";
+export const SIDES: readonly Side[] = ["left", "right"];
+
 /** How the chat looks on one device. */
 export interface Look {
   theme: Theme;
@@ -51,6 +55,7 @@ export interface Look {
   clock: Clock;
   tickStyle: TickStyle;
   hidden: readonly Part[];
+  timeSide: Side;
 }
 export const DEFAULT_LOOK: Look = {
   theme: "terminal",
@@ -60,6 +65,7 @@ export const DEFAULT_LOOK: Look = {
   clock: "12",
   tickStyle: "ticks",
   hidden: [],
+  timeSide: "left",
 };
 
 /** The value when it is one of the choices, or else the fallback. */
@@ -81,6 +87,7 @@ export function lookFrom(saved: Partial<Record<keyof Look, unknown>>): Look {
     tickStyle: oneOf(TICK_STYLES, saved.tickStyle, DEFAULT_LOOK.tickStyle),
     // Saved as "time,ticks".
     hidden: PARTS.filter((part) => String(saved.hidden ?? "").split(",").includes(part)),
+    timeSide: oneOf(SIDES, saved.timeSide, DEFAULT_LOOK.timeSide),
   };
 }
 

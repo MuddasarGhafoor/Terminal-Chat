@@ -88,7 +88,7 @@ export function TerminalInput(props: TerminalInputProps) {
         </div>
       )}
       <PromptLine
-        prompt={<LineStart name={userName} clock={look.clock} hidden={look.hidden} />}
+        prompt={<LineStart name={userName} look={look} />}
         value={text}
         onChange={type}
         tokens={hasCode ? highlightTyped(text) : undefined}

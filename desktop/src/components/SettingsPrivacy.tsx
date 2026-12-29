@@ -43,124 +43,122 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
     <>
       {result && <div className="settings__note">{result}</div>}
       {error && <div className="settings__note is-error">{error}</div>}
-      <div className="settings__groups">
-        <SettingsGroup title="Locking">
-          <label className="setting">
-            <span>Lock the chat when not used</span>
-            <select
-              className="setting__select"
-              value={props.autoLock}
-              onChange={(e) => props.onAutoLockChange(Number(e.target.value))}
-            >
-              <option value={0}>Never</option>
-              {AUTO_LOCK_CHOICES.map((minutes) => (
-                <option key={minutes} value={minutes}>
-                  {minutes === 1 ? "After 1 minute" : `After ${minutes} minutes`}
-                </option>
-              ))}
-            </select>
-          </label>
+      <SettingsGroup title="Locking">
+        <label className="setting">
+          <span>Lock the chat when not used</span>
+          <select
+            className="setting__select"
+            value={props.autoLock}
+            onChange={(e) => props.onAutoLockChange(Number(e.target.value))}
+          >
+            <option value={0}>Never</option>
+            {AUTO_LOCK_CHOICES.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes === 1 ? "After 1 minute" : `After ${minutes} minutes`}
+              </option>
+            ))}
+          </select>
+        </label>
 
+        <label className="setting">
+          <span>
+            Panic key
+            <span className="setting__hint">One press locks the chat, also from another program.</span>
+          </span>
+          <select
+            className="setting__select"
+            value={options?.panicKey ?? "Off"}
+            disabled={!options}
+            onChange={(e) => {
+              const key = e.target.value as PanicKey;
+              props.onPanicKeyChange(key);
+              void change(api.setPanicKey(key));
+            }}
+          >
+            <option value="Off">Off</option>
+            {PANIC_KEYS.map((key) => (
+              <option key={key} value={key}>
+                {key}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {ON_WINDOWS && (
           <label className="setting">
-            <span>
-              Panic key
-              <span className="setting__hint">One press locks the chat, also from another program.</span>
-            </span>
-            <select
-              className="setting__select"
-              value={options?.panicKey ?? "Off"}
+            <span>Lock the chat when Windows is locked</span>
+            <input
+              type="checkbox"
+              checked={options?.lockWithSystem ?? false}
               disabled={!options}
-              onChange={(e) => {
-                const key = e.target.value as PanicKey;
-                props.onPanicKeyChange(key);
-                void change(api.setPanicKey(key));
-              }}
-            >
-              <option value="Off">Off</option>
-              {PANIC_KEYS.map((key) => (
-                <option key={key} value={key}>
-                  {key}
-                </option>
-              ))}
-            </select>
+              onChange={(e) => void change(api.setLockWithSystem(e.target.checked))}
+            />
           </label>
-
-          {ON_WINDOWS && (
-            <label className="setting">
-              <span>Lock the chat when Windows is locked</span>
-              <input
-                type="checkbox"
-                checked={options?.lockWithSystem ?? false}
-                disabled={!options}
-                onChange={(e) => void change(api.setLockWithSystem(e.target.checked))}
-              />
-            </label>
-          )}
-        </SettingsGroup>
-        <SettingsGroup title="Hiding">
-          {!ON_LINUX && (
-            <label className="setting">
-              <span>
-                Hide the window from screenshots
-                <span className="setting__hint">Also from recordings and screen sharing. You still see it yourself.</span>
-              </span>
-              <input
-                type="checkbox"
-                checked={options?.hideFromCapture ?? false}
-                disabled={!options}
-                onChange={(e) => void change(api.setHideFromCapture(e.target.checked))}
-              />
-            </label>
-          )}
-
+        )}
+      </SettingsGroup>
+      <SettingsGroup title="Hiding">
+        {!ON_LINUX && (
           <label className="setting">
             <span>
-              Hide behind a busy terminal
-              <span className="setting__hint">
-                Made-up system messages instead of the start screen. Ctrl+C ends them.
-              </span>
+              Hide the window from screenshots
+              <span className="setting__hint">Also from recordings and screen sharing. You still see it yourself.</span>
             </span>
             <input
               type="checkbox"
-              checked={options?.decoyTerminal ?? false}
+              checked={options?.hideFromCapture ?? false}
               disabled={!options}
-              onChange={(e) => {
-                props.onDecoyChange(e.target.checked);
-                void change(api.setDecoyTerminal(e.target.checked));
-              }}
+              onChange={(e) => void change(api.setHideFromCapture(e.target.checked))}
             />
           </label>
-        </SettingsGroup>
-        <SettingsGroup title="Password">
-          <div className="setting">
-            <span>
-              Password of this computer
-              <span className="setting__hint">Your phone keeps its own.</span>
+        )}
+
+        <label className="setting">
+          <span>
+            Hide behind a busy terminal
+            <span className="setting__hint">
+              Made-up system messages instead of the start screen. Ctrl+C ends them.
             </span>
-            <button
-              type="button"
-              className="btn btn--ghost"
-              onClick={() => {
-                setResult(null);
-                setChanging(true);
-              }}
-            >
-              Change password
-            </button>
-          </div>
-        </SettingsGroup>
-        <SettingsGroup title="Delete">
-          <div className="setting">
-            <span>
-              Chat on this computer
-              <span className="setting__hint">The other person keeps their copy.</span>
-            </span>
-            <button type="button" className="btn btn--danger-outline" onClick={props.onDeleteChat}>
-              Delete chat
-            </button>
-          </div>
-        </SettingsGroup>
-      </div>
+          </span>
+          <input
+            type="checkbox"
+            checked={options?.decoyTerminal ?? false}
+            disabled={!options}
+            onChange={(e) => {
+              props.onDecoyChange(e.target.checked);
+              void change(api.setDecoyTerminal(e.target.checked));
+            }}
+          />
+        </label>
+      </SettingsGroup>
+      <SettingsGroup title="Password">
+        <div className="setting">
+          <span>
+            Password of this computer
+            <span className="setting__hint">Your phone keeps its own.</span>
+          </span>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={() => {
+              setResult(null);
+              setChanging(true);
+            }}
+          >
+            Change password
+          </button>
+        </div>
+      </SettingsGroup>
+      <SettingsGroup title="Delete">
+        <div className="setting">
+          <span>
+            Chat on this computer
+            <span className="setting__hint">The other person keeps their copy.</span>
+          </span>
+          <button type="button" className="btn btn--danger-outline" onClick={props.onDeleteChat}>
+            Delete chat
+          </button>
+        </div>
+      </SettingsGroup>
     </>
   );
 }

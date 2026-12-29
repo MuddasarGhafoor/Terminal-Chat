@@ -5,6 +5,7 @@
 //! failures as user-safe strings via `AppError`. CPU-heavy Argon2id work
 //! runs on the blocking pool so the UI thread never stalls.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,16 +39,28 @@ use crate::ws_client;
 /// Delay applied after every failed authentication attempt (anti-bruteforce).
 const AUTH_FAILURE_DELAY: Duration = Duration::from_millis(750);
 
-/// Settings keys the frontend is allowed to touch.
-const ALLOWED_SETTINGS: &[&str] = &[
+/// How the chat looks. The terminal view and the bubble views have their own settings.
+const LOOK_SETTINGS: &[&str] = &[
     "theme",
     "accent",
     "text_size",
     "clock",
     "tick_style",
     "hidden",
-    "auto_lock_minutes",
+    "time_side",
+    "bubbles_accent",
+    "bubbles_text_size",
+    "bubbles_clock",
+    "bubbles_tick_style",
+    "bubbles_hidden",
+    "bubbles_time_side",
 ];
+/// Settings keys the frontend is allowed to touch, besides those.
+const OTHER_SETTINGS: &[&str] = &["auto_lock_minutes"];
+
+fn is_allowed(key: &str) -> bool {
+    LOOK_SETTINGS.contains(&key) || OTHER_SETTINGS.contains(&key)
+}
 
 /// Largest page of history the UI can ask for.
 const MAX_PAGE: usize = 500;
@@ -80,12 +93,8 @@ pub struct Bootstrap {
 pub struct LoginResult {
     pub username: String,
     pub peer_username: String,
-    pub theme: Option<String>,
-    pub accent: Option<String>,
-    pub text_size: Option<String>,
-    pub clock: Option<String>,
-    pub tick_style: Option<String>,
-    pub hidden: Option<String>,
+    /// What was saved of `LOOK_SETTINGS`.
+    pub look: HashMap<&'static str, String>,
     /// The first message that came in since the chat was last open.
     pub first_unread_id: Option<String>,
     pub unread_count: i64,
@@ -227,18 +236,18 @@ pub fn chat_opened(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> 
 
 fn login_result(state: &AppState, session: &Session) -> AppResult<LoginResult> {
     let store = session.db.lock().expect("db lock");
-    let setting = |key: &str| db::get_setting(&store.conn, key);
+    let mut look = HashMap::new();
+    for &key in LOOK_SETTINGS {
+        if let Some(value) = db::get_setting(&store.conn, key)? {
+            look.insert(key, value);
+        }
+    }
     let (first_unread_id, unread_count) =
         db::first_unread(&store.conn, &session.username)?.map_or((None, 0), |(id, n)| (Some(id), n));
     Ok(LoginResult {
         username: session.username.clone(),
         peer_username: session.peer_username.clone(),
-        theme: setting("theme")?,
-        accent: setting("accent")?,
-        text_size: setting("text_size")?,
-        clock: setting("clock")?,
-        tick_style: setting("tick_style")?,
-        hidden: setting("hidden")?,
+        look,
         first_unread_id,
         unread_count,
         peer_presence: state.peer_presence().as_str().to_string(),
@@ -565,7 +574,7 @@ pub async fn delete_chat(
 
 #[tauri::command]
 pub fn get_setting(state: State<'_, AppState>, key: String) -> AppResult<Option<String>> {
-    if !ALLOWED_SETTINGS.contains(&key.as_str()) {
+    if !is_allowed(&key) {
         return Err(AppError::InvalidInput(format!("unknown setting {key:?}")));
     }
     let session = state.current_session()?;
@@ -660,7 +669,7 @@ pub fn set_start_with_system(app: AppHandle, enabled: bool) -> AppResult<()> {
 
 #[tauri::command]
 pub fn set_setting(state: State<'_, AppState>, key: String, value: String) -> AppResult<()> {
-    if !ALLOWED_SETTINGS.contains(&key.as_str()) {
+    if !is_allowed(&key) {
         return Err(AppError::InvalidInput(format!("unknown setting {key:?}")));
     }
     if value.len() > 256 {

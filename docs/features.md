@@ -57,16 +57,18 @@ encryption, and the relay.
 ## Terminal view
 
 - **Messages are lines**, and you type the next one right below them; there is no
-  message box. On desktop every line starts with `05:44 AM\●\alpha\`. On the phone
+  message box. On desktop every line starts with `● 05:44 AM|alpha\`. On the phone
   it starts with `Users\alpha\` or with `11:27 alpha> `, as you choose in Settings.
 - **The dot (desktop only)** says how far your message has come: grey for sent, yellow for
   delivered, blue for read, and a ring while it is being sent. A message you received
   always has a blue one.
-- **Columns (desktop only).** Time, dot and name are always at the same place, the texts of
+- **Columns (desktop only).** Dot, time and name are always at the same place, the texts of
   both people start at the same point, and a long one goes on under itself. The icons for
   edited, pinned and starred have a column of their own at the right edge. When you point at
-  a message, the words reply, react and more show up beside its last line. A reply, an edit
+  a message, the words reply, react and more show up beside them. A reply, an edit
   and the notices of the app begin where the texts begin.
+- **Time and dot on the right (desktop only).** A setting moves both to the right edge. The
+  line then starts with `alpha\`, and the icons and buttons are left of them.
 - **Reactions are a word (desktop only).** Below the message it says `[reacted]`. Point at it
   to see the emoji and whose it is, or click it to take yours back. The word react opens the
   quick reactions right there, and + all emoji.
@@ -230,6 +232,9 @@ Desktop only for now.
 - **Three views**: terminal (at first), and chat bubbles in dark or light.
 - **Accent colour and text size** of your choice. Everything is remembered per
   device.
+- **Settings for each view (desktop only).** The terminal view and the bubble views keep
+  their own: what is shown with the messages, clock, colour and text size. So the time can
+  be hidden in one and shown in the other. Dark and light share theirs.
 - **12-hour or 24-hour clock (desktop only)**, for every time the app shows.
 - **Less beside the messages (desktop only).** The time, the ticks, the reactions, and the
   marks for edited, pinned and starred can be hidden, all or one by one.

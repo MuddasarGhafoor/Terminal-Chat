@@ -59,7 +59,7 @@ is drawn as lines or as bubbles by the same `MessageList.tsx` and
 `MessageBubble.tsx`; what differs is where you type: `TerminalInput.tsx` (the last
 line) or `Composer.tsx` (the message box). Both share `hooks/useComposer.ts` (text and
 code) and `hooks/useCommands.ts`, and the two consoles share `PromptLine.tsx`. What a line of the
-terminal view starts with is in `LineStart.tsx`. Around them:
+terminal view starts with is in `LineStart.tsx`. The look of each view is in `lib/looks.ts`. Around them:
 `TopBar.tsx` (peer presence + actions + search),
 `MessageMenu.tsx`, `PinnedBar.tsx`, `StarredDialog.tsx`, `SettingsPage.tsx` with
 one file per section and `SettingsGroup.tsx` for the boxes on them. The questions of the first run are in `hooks/useSetup.ts`, the

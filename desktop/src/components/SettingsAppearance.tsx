@@ -1,17 +1,19 @@
 // Settings: the view, what is shown beside the messages, clock, accent colour and
-// text size.
+// text size. The terminal view and the bubble views each keep their own.
 
 import { clockTime } from "@shared/console";
 import {
   ACCENTS,
   CLOCKS,
   PARTS,
+  SIDES,
   STATUS,
   TEXT_SIZES,
   THEMES,
   TICK_STYLES,
   type Look,
   type Part,
+  type Side,
   type TextSize,
   type Theme,
 } from "../types";
@@ -42,6 +44,11 @@ const PART_NAMES: Record<Part, string> = {
   marks: "Edited, pin and star",
 };
 
+const SIDE_NAMES: Record<Side, string> = {
+  left: "Left, before the name",
+  right: "Right, at the edge",
+};
+
 const EXAMPLE_TIME = Date.now();
 
 export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) {
@@ -50,10 +57,17 @@ export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) 
   const showPart = (part: Part, show: boolean) =>
     onChange({ ...look, hidden: PARTS.filter((p) => (p === part ? !show : hidden.includes(p))) });
   return (
-    <div className="settings__groups">
+    <>
       <SettingsGroup title="View">
         <div className="setting setting--stacked" role="radiogroup" aria-label="View">
-          <span>How the chat looks</span>
+          <span>
+            How the chat looks
+            <span className="setting__hint">
+              {terminal
+                ? "What you set below is only for the terminal view. The bubbles have their own settings."
+                : "What you set below is only for the bubbles, dark and light. The terminal view has its own settings."}
+            </span>
+          </span>
           <div className="choices">
             {THEMES.map((theme) => (
               <button
@@ -103,7 +117,25 @@ export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) 
         </div>
 
         {/* A line of the terminal view always has a dot. */}
-        {!terminal && (
+        {terminal ? (
+          <div className="setting setting--stacked" role="radiogroup" aria-label="Time and dot">
+            <span>Time and dot</span>
+            <div className="choices">
+              {SIDES.map((timeSide) => (
+                <button
+                  key={timeSide}
+                  type="button"
+                  role="radio"
+                  aria-checked={timeSide === look.timeSide}
+                  className={`size-choice size-choice--side ${timeSide === look.timeSide ? "is-active" : ""}`}
+                  onClick={() => onChange({ ...look, timeSide })}
+                >
+                  {SIDE_NAMES[timeSide]}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
           <div className="setting setting--stacked" role="radiogroup" aria-label="Ticks">
             <span>
               Ticks
@@ -189,6 +221,6 @@ export function SettingsAppearance({ look, onChange }: SettingsAppearanceProps) 
           </div>
         </div>
       </SettingsGroup>
-    </div>
+    </>
   );
 }

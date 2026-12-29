@@ -119,57 +119,55 @@ export function SettingsBackup({ clock, onRestored, onBusy }: SettingsBackupProp
         </div>
       )}
       {error && <div className="settings__note is-error">{error}</div>}
-      <div className="settings__groups">
-        <SettingsGroup title="By itself">
-          <label className="setting">
-            <span>
-              Back up every night at 12, and when the app closes
-              <span className="setting__hint">
-                The last 7 days are kept on this computer.{" "}
-                {options?.lastBackup
-                  ? `Newest: ${formatDateSeparator(options.lastBackup)}, ${clockTime(options.lastBackup, clock)}.`
-                  : "There is none yet."}
-              </span>
+      <SettingsGroup title="By itself">
+        <label className="setting">
+          <span>
+            Back up every night at 12, and when the app closes
+            <span className="setting__hint">
+              The last 7 days are kept on this computer.{" "}
+              {options?.lastBackup
+                ? `Newest: ${formatDateSeparator(options.lastBackup)}, ${clockTime(options.lastBackup, clock)}.`
+                : "There is none yet."}
             </span>
-            <input
-              type="checkbox"
-              checked={options?.autoBackup ?? false}
-              disabled={!options}
-              onChange={(e) => void api.setAutoBackup(e.target.checked).then(loadOptions, fail)}
-            />
-          </label>
-          {options?.lastBackup && (
-            <div className="setting">
-              <span>Where they are</span>
-              <button type="button" className="btn btn--ghost" onClick={() => api.showFile("backup").catch(fail)}>
-                Show in folder
-              </button>
-            </div>
-          )}
-        </SettingsGroup>
-        <SettingsGroup title="By hand">
+          </span>
+          <input
+            type="checkbox"
+            checked={options?.autoBackup ?? false}
+            disabled={!options}
+            onChange={(e) => void api.setAutoBackup(e.target.checked).then(loadOptions, fail)}
+          />
+        </label>
+        {options?.lastBackup && (
           <div className="setting">
-            <span>
-              Save the whole chat to one encrypted file
-              <span className="setting__hint">
-                Without the files you sent or received. It opens only with the password you have when you save it.
-              </span>
-            </span>
-            <button type="button" className="btn btn--ghost" onClick={() => start({ kind: "save" })}>
-              Save a backup
+            <span>Where they are</span>
+            <button type="button" className="btn btn--ghost" onClick={() => api.showFile("backup").catch(fail)}>
+              Show in folder
             </button>
           </div>
-          <div className="setting">
-            <span>
-              Read a saved file back
-              <span className="setting__hint">Messages you already have stay as they are.</span>
+        )}
+      </SettingsGroup>
+      <SettingsGroup title="By hand">
+        <div className="setting">
+          <span>
+            Save the whole chat to one encrypted file
+            <span className="setting__hint">
+              Without the files you sent or received. It opens only with the password you have when you save it.
             </span>
-            <button type="button" className="btn btn--ghost" onClick={() => fileRef.current?.click()}>
-              Restore a backup
-            </button>
-          </div>
-        </SettingsGroup>
-      </div>
+          </span>
+          <button type="button" className="btn btn--ghost" onClick={() => start({ kind: "save" })}>
+            Save a backup
+          </button>
+        </div>
+        <div className="setting">
+          <span>
+            Read a saved file back
+            <span className="setting__hint">Messages you already have stay as they are.</span>
+          </span>
+          <button type="button" className="btn btn--ghost" onClick={() => fileRef.current?.click()}>
+            Restore a backup
+          </button>
+        </div>
+      </SettingsGroup>
     </>
   );
 }

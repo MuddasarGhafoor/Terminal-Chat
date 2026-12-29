@@ -5,14 +5,13 @@
 // idle, or closing the window) goes back to the start screen, but the session and
 // websocket stay alive so messages keep flowing.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, on } from "./api";
 import { useIdle } from "./hooks/useIdle";
 import { usePanicKey } from "./hooks/usePanicKey";
+import { currentLook, looksFrom, looksToSave, withLook } from "./lib/looks";
 import { startTransfers } from "./lib/transfers";
 import {
-  DEFAULT_LOOK,
-  lookFrom,
   TEXT_SIZES,
   type Bootstrap,
   type LoginResult,
@@ -28,7 +27,10 @@ export function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   /** Set while the chat is open. */
   const [chat, setChat] = useState<{ session: LoginResult; goal: Goal } | null>(null);
-  const [look, setLook] = useState<Look>(DEFAULT_LOOK);
+  const [looks, setLooks] = useState(() => looksFrom({}));
+  const look = useMemo(() => currentLook(looks), [looks]);
+  /** The look as it is saved, to save only what changes. */
+  const savedLook = useRef<Record<string, string>>({});
   const [panicKey, setPanicKey] = useState<PanicKey>("Off");
   const [autoLock, setAutoLock] = useState(DEFAULT_AUTO_LOCK_MINUTES);
   const [decoy, setDecoy] = useState(false);
@@ -88,7 +90,8 @@ export function App() {
   usePanicKey(chatOpen, panicKey, lock);
 
   const handleAuthenticated = useCallback((session: LoginResult, goal: Goal) => {
-    setLook(lookFrom(session));
+    savedLook.current = session.look;
+    setLooks(looksFrom(session.look));
     api.getDeviceOptions().then((options) => setPanicKey(options.panicKey), () => undefined);
     api
       .getSetting("auto_lock_minutes")
@@ -112,20 +115,18 @@ export function App() {
     };
   }, []);
 
-  const handleLookChange = useCallback((next: Look) => {
-    setLook(next);
-    const saved = {
-      theme: next.theme,
-      accent: next.accent,
-      text_size: next.textSize,
-      clock: next.clock,
-      tick_style: next.tickStyle,
-      hidden: next.hidden.join(","),
-    };
-    for (const [key, value] of Object.entries(saved)) {
-      void api.setSetting(key, value).catch(() => undefined);
-    }
-  }, []);
+  const handleLookChange = useCallback(
+    (next: Look) => {
+      const changed = withLook(looks, next);
+      setLooks(changed);
+      const before = savedLook.current;
+      savedLook.current = looksToSave(changed);
+      for (const [key, value] of Object.entries(savedLook.current)) {
+        if (value !== before[key]) void api.setSetting(key, value).catch(() => undefined);
+      }
+    },
+    [looks]
+  );
 
   const handleAutoLockChange = useCallback((minutes: number) => {
     setAutoLock(minutes);
