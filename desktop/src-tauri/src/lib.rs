@@ -13,6 +13,8 @@ mod crypto;
 mod db;
 mod device;
 mod error;
+mod file_commands;
+mod files;
 mod log_file;
 mod notifications;
 mod settings;
@@ -33,6 +35,12 @@ use tracing_subscriber::{fmt, EnvFilter};
 
 use crate::badge::Unread;
 use crate::state::AppState;
+
+fn remove_copies(app: &tauri::AppHandle) {
+    if let Ok(dir) = files::open_dir(app) {
+        files::remove_copies(&dir);
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -86,6 +94,12 @@ pub fn run() {
         // On Windows the app shows its notifications itself (see notifications.rs).
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        // Pictures and videos are shown from here, so no readable copy is needed.
+        .register_asynchronous_uri_scheme_protocol(files::SCHEME, |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(files::serve(&app, &request)));
+        })
         .manage(AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap,
@@ -125,6 +139,20 @@ pub fn run() {
             commands::create_accounts,
             commands::import_setup,
             commands::close_window,
+            file_commands::add_file,
+            file_commands::add_file_part,
+            file_commands::cancel_file,
+            file_commands::send_file,
+            file_commands::send_signal,
+            file_commands::wanted_files,
+            file_commands::offered_file,
+            file_commands::read_file,
+            file_commands::arrived_bytes,
+            file_commands::write_file,
+            file_commands::finish_file,
+            file_commands::set_file_step,
+            file_commands::save_file,
+            file_commands::open_file,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -153,6 +181,9 @@ pub fn run() {
             // Settings of this device, which also apply before login.
             *app.state::<AppState>().settings.lock().expect("state lock") = settings::load(&handle);
             *app.state::<AppState>().attempts.lock().expect("state lock") = attempts::load(&handle);
+
+            // Readable copies that a program still had open when the app was closed.
+            remove_copies(&handle);
 
             // Resolve this install's stable device id (created on first run).
             let device_id = device::load_or_create(&handle);
@@ -193,6 +224,7 @@ pub fn run() {
             // Also when Windows shuts down.
             if let RunEvent::Exit = event {
                 auto_backup::on_exit(app);
+                remove_copies(app);
                 info!("closed");
             }
         });

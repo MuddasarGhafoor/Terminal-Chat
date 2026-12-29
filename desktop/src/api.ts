@@ -96,6 +96,44 @@ export const api = {
 
   setPanicKey: (key: PanicKey) => invoke<void>("set_panic_key", { key }),
 
+  /** Begin to add a file; returns the id of its message. */
+  addFile: (size: number) => invoke<string>("add_file", { size }),
+
+  /** The next part, in whole blocks (see lib/sendFiles.ts). */
+  addFilePart: (id: string, part: ArrayBuffer) => invoke<void>("add_file_part", part, { headers: { id } }),
+
+  cancelFile: (id: string) => invoke<void>("cancel_file", { id }),
+
+  sendFile: (file: { id: string; name: string; width?: number; height?: number; replyTo?: string }) =>
+    invoke<Message>("send_file", file),
+
+  /** Reaches the other app at once or not at all. */
+  sendSignal: (text: string) => invoke<void>("send_signal", { text }),
+
+  /** Files that should come here now, and how many bytes each has to move. */
+  wantedFiles: () => invoke<{ id: string; total: number }[]>("wanted_files"),
+
+  offeredFile: (id: string) =>
+    invoke<{ known: boolean; here: boolean; paused: boolean; total: number }>("offered_file", { id }),
+
+  readFile: (id: string, from: number, length: number) =>
+    invoke<ArrayBuffer>("read_file", { id, from, length }),
+
+  arrivedBytes: (id: string) => invoke<number>("arrived_bytes", { id }),
+
+  writeFile: (id: string, from: number, part: Uint8Array) =>
+    invoke<void>("write_file", part, { headers: { id, from: String(from) } }),
+
+  finishFile: (id: string) => invoke<void>("finish_file", { id }),
+
+  setFileStep: (id: string, step: "go" | "hold" | "gone") => invoke<void>("set_file_step", { id, step }),
+
+  /** Ask where to save a file; null when the person changed their mind. */
+  saveFile: (id: string) => invoke<string | null>("save_file", { id }),
+
+  /** Open a file with its program. */
+  openFile: (id: string) => invoke<void>("open_file", { id }),
+
   openLink: (url: string) => invoke<void>("open_link", { url }),
 
   /** Save an encrypted backup; returns the path of the file. */
@@ -132,6 +170,7 @@ export const events = {
   PEER_PRESENCE: "tc:peer-presence",
   TYPING: "tc:typing",
   WAITING: "tc:waiting",
+  SIGNAL: "tc:signal",
 } as const;
 
 export const on = {
@@ -156,6 +195,10 @@ export const on = {
 
   /** The other person is typing right now. */
   typing: (cb: () => void): Promise<UnlistenFn> => listen(events.TYPING, () => cb()),
+
+  /** The other app wants to connect directly. */
+  signal: (cb: (text: string) => void): Promise<UnlistenFn> =>
+    listen<string>(events.SIGNAL, (e) => cb(e.payload)),
 
   /** How many messages wait because the relay is full; 0 when none do any more. */
   waiting: (cb: (count: number) => void): Promise<UnlistenFn> =>

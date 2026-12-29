@@ -106,6 +106,8 @@ export type ChatCommand =
   | { name: "reply" | "edit" | "delete" | "pin" | "star" | "copy" }
   | { name: "starred" }
   | { name: "emoji" }
+  | { name: "file" }
+  | { name: "location" }
   | { name: "settings" }
   | { name: "lock" }
   | { name: "help" }
@@ -122,6 +124,8 @@ const CHAT_HELP: ReadonlyArray<[string, string]> = [
   ["/search TEXT", "find messages"],
   ["/starred", "show the starred messages"],
   ["/emoji", "pick an emoji"],
+  ["/file", "send files, pictures or videos"],
+  ["/location", "send where you are"],
   ["/alerts on|off", "notifications"],
   ["/view NAME", THEMES.join(", ")],
   ["/settings", "open the settings"],
@@ -129,9 +133,11 @@ const CHAT_HELP: ReadonlyArray<[string, string]> = [
   ["/lock", "lock the chat"],
 ];
 
+/** What the phone cannot do (yet). */
+const DESKTOP_ONLY = ["/copy", "/file", "/location"];
+
 export const chatHelp = (touch: boolean) => [
-  // There is no clipboard on the phone.
-  ...table(touch ? CHAT_HELP.filter(([use]) => use !== "/copy") : CHAT_HELP, 17),
+  ...table(touch ? CHAT_HELP.filter(([use]) => !DESKTOP_ONLY.includes(use)) : CHAT_HELP, 17),
   "",
   touch ? "Hold any message to do these things with it." : "Right-click any message to do these things with it.",
   "Write *bold*, _italic_ and `code`. Links work by themselves.",
@@ -172,6 +178,8 @@ export function parseChat(line: string): { command: ChatCommand } | { error: str
       return { command: { name: word } };
     case "starred":
     case "emoji":
+    case "file":
+    case "location":
     case "settings":
     case "lock":
     case "help":

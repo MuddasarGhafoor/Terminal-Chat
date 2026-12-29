@@ -4,6 +4,7 @@
 //! held across an await point. Cross-thread signalling to the WebSocket task
 //! goes through an unbounded channel (synchronous to send on).
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -17,6 +18,7 @@ use crate::badge::Unread;
 use crate::config::LoadedConfig;
 use crate::db::Store;
 use crate::error::{AppError, AppResult};
+use crate::files::AllAdding;
 use crate::settings::DeviceSettings;
 
 /// An authenticated session: open encrypted database plus derived keys.
@@ -26,6 +28,8 @@ pub struct Session {
     pub peer_username: String,
     /// The database and its key (Argon2id of password + dbSalt).
     pub db: Mutex<Store>,
+    /// Where the files of this user are (see files.rs).
+    pub files: PathBuf,
     /// End-to-end conversation key (X25519 ECDH + HKDF-SHA256).
     pub conv_key: Zeroizing<[u8; 32]>,
     /// The chat has been on screen since this login.
@@ -80,7 +84,9 @@ pub struct AppState {
     /// Shown on the taskbar and tray icons.
     pub unread: Mutex<Unread>,
     /// Folder of the last file this app saved, for "Show in folder".
-    pub last_saved: Mutex<Option<std::path::PathBuf>>,
+    pub last_saved: Mutex<Option<PathBuf>>,
+    /// Files that are being sealed right now, by the id of their message.
+    pub adding: AllAdding,
     /// Stable per-install device id sent to the relay (see device.rs). Resolved
     /// once at startup; empty until then.
     pub device_id: Mutex<String>,
@@ -103,6 +109,7 @@ impl AppState {
             config_ready: Notify::new(),
             unread: Mutex::new(Unread::None),
             last_saved: Mutex::new(None),
+            adding: AllAdding::default(),
             device_id: Mutex::new(String::new()),
         }
     }

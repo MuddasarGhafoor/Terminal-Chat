@@ -32,6 +32,9 @@ export const MAX_FRAME_BYTES = 256 * 1024;
  */
 export const TYPING_ID = "typing";
 
+/** Ids that start with this carry what two apps need to connect directly. */
+export const SIGNAL_PREFIX = "signal:";
+
 /** An end-to-end encrypted message envelope. `nonce`/`ciphertext` are base64. */
 export interface Envelope {
   /** UUIDv4 assigned by the sender; stable across retries. */

@@ -5,7 +5,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Modal, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps} from 'react-native';
 import {chatHelp, inputPrompt, parseChat, type ChatCommand} from '@shared/console';
-import {parseMessageContent, replyPreview} from '@shared/messageText';
+import {messagePreview} from '@shared/files';
 import type {LineStyle} from '@shared/types';
 import {MAX_CHARS, useComposer, type ComposerProps} from '../lib/useComposer';
 import {TERMINAL} from '../theme/theme';
@@ -79,7 +79,7 @@ export function TerminalInput(props: Props) {
         <View style={styles.row}>
           <Text style={[small, styles.target]} numberOfLines={1}>
             {editing ? 'edit' : `reply to ${target.message.direction === 'out' ? userName : peerName}`}:{' '}
-            {replyPreview(parseMessageContent(target.message.content).body)}
+            {messagePreview(target.message.content)}
           </Text>
           <Pressable onPress={onCancelTarget} hitSlop={10} accessibilityLabel="Cancel">
             <Text style={[small, {color: colors.fgDim}]}> [cancel]</Text>

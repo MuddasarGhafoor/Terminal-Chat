@@ -19,9 +19,10 @@ use serde::Serialize;
 use tracing::{error, warn};
 use zeroize::Zeroizing;
 
-use crate::control::{self, Control};
+use crate::control::{self, Control, FileHeader};
 use crate::crypto;
 use crate::error::{AppError, AppResult};
+use crate::files;
 
 /// Message status progression for OUTGOING messages.
 /// 0 = pending (not yet accepted by relay)
@@ -44,6 +45,18 @@ const DELETED_HERE: i64 = 2;
 /// `messages.kind` values: a message people see, or a change to one.
 const KIND_TEXT: i64 = 0;
 const KIND_CONTROL: i64 = 1;
+
+/// `messages.file_state` values, for messages that announce a file. Whether its
+/// contents are on this device is a column of its own, `file_here`.
+///
+/// It moves as soon as both people are online.
+pub const FILE_GO: i64 = 0;
+/// It waits for a click on this device: it is big, or it was paused.
+pub const FILE_HOLD: i64 = 1;
+/// Outgoing only: the other person has it.
+pub const FILE_ARRIVED: i64 = 2;
+/// It will never move: the sender has it no longer, or the receiver removed it.
+pub const FILE_GONE: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS users (
@@ -94,6 +107,9 @@ const ADDED_COLUMNS: &[(&str, &str)] = &[
     ("pinned", "INTEGER NOT NULL DEFAULT 0"),
     ("pin_changed_at", "INTEGER NOT NULL DEFAULT 0"),
     ("starred", "INTEGER NOT NULL DEFAULT 0"), // only on this device
+    ("file_size", "INTEGER"), // set for messages that announce a file
+    ("file_here", "INTEGER NOT NULL DEFAULT 0"),
+    ("file_state", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 /// The open database and the key its contents are sealed with. They sit behind
@@ -125,6 +141,18 @@ pub struct MessageDto {
     pub pinned: bool,
     /// Only on this device.
     pub starred: bool,
+    /// The file it announces is on this device.
+    pub file_here: bool,
+    pub file_state: i64,
+}
+
+/// A stored message that announces a file.
+pub struct FileRow {
+    pub outgoing: bool,
+    pub here: bool,
+    pub state: i64,
+    pub header: FileHeader,
+    pub name: String,
 }
 
 /// One page of history, oldest first.
@@ -339,6 +367,11 @@ pub fn key_salt(path: &Path) -> Option<String> {
     get_setting(&conn, KEY_SALT_SETTING).ok().flatten()
 }
 
+/// The size of the file a message announces, if it announces one.
+fn stored_size(content: &str) -> Option<i64> {
+    control::parse_file(content).map(|(header, _)| i64::try_from(header.size).unwrap_or(i64::MAX))
+}
+
 /// Insert a message (idempotent by id). Returns false if it already existed.
 /// Changes to a message are stored too, so they can be re-sent and can still be
 /// applied when the message they change arrives later; they never show up in
@@ -347,10 +380,12 @@ pub fn insert_message(conn: &Connection, db_key: &[u8; 32], m: &NewMessage<'_>) 
     let blob = seal(db_key, m.id, m.content)?;
     let kind = if control::is_control(m.content) { KIND_CONTROL } else { KIND_TEXT };
     let target = control::parse(m.content).map(|c| c.target().to_string());
+    let file_size = stored_size(m.content);
     let inserted = conn.execute(
         "INSERT OR IGNORE INTO messages(id, conversation_id, sender, recipient, content,
-                                        created_at, status, read_acked, needs_send, kind, target_id)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                                        created_at, status, read_acked, needs_send, kind, target_id,
+                                        file_size, file_state)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             m.id,
             conversation_id(m.sender, m.recipient),
@@ -362,7 +397,10 @@ pub fn insert_message(conn: &Connection, db_key: &[u8; 32], m: &NewMessage<'_>) 
             m.read_acked,
             m.needs_send,
             kind,
-            target
+            target,
+            file_size,
+            // Big files ask first. For the sender that is not a state of its own.
+            if !m.needs_send && file_size.is_some_and(|size| size > files::ASK_ABOVE as i64) { FILE_HOLD } else { FILE_GO },
         ],
     )?;
     if inserted == 0 {
@@ -397,7 +435,7 @@ fn apply_control(
         Some(Control::Delete { target }) => {
             conn.execute(
                 "UPDATE messages SET content = ?1, deleted = ?2, edited_at = NULL,
-                                     reactions = NULL, pinned = 0, starred = 0
+                                     reactions = NULL, pinned = 0, starred = 0, file_size = NULL
                  WHERE id = ?3 AND sender = ?4 AND kind = 0 AND deleted = 0",
                 params![seal(db_key, target, "")?, DELETED_FOR_ALL, target, sender],
             )?;
@@ -434,6 +472,14 @@ fn apply_control(
                 params![pinned, created_at, target],
             )?;
         }
+        Some(Control::File { target, arrived }) => {
+            // Once it has arrived somewhere it stays that way.
+            conn.execute(
+                "UPDATE messages SET file_state = ?1
+                 WHERE id = ?2 AND recipient = ?3 AND file_size IS NOT NULL AND file_state <> ?4",
+                params![if arrived { FILE_ARRIVED } else { FILE_GONE }, target, sender, FILE_ARRIVED],
+            )?;
+        }
         None => warn!("ignoring a change this version does not know"),
     }
     Ok(())
@@ -459,7 +505,7 @@ fn apply_waiting_controls(conn: &Connection, db_key: &[u8; 32], id: &str) -> App
 pub fn delete_here(conn: &Connection, db_key: &[u8; 32], id: &str) -> AppResult<()> {
     conn.execute(
         "UPDATE messages SET content = ?1, deleted = ?2, edited_at = NULL, needs_send = 0,
-                             read_acked = 1, reactions = NULL, pinned = 0, starred = 0
+                             read_acked = 1, reactions = NULL, pinned = 0, starred = 0, file_size = NULL
          WHERE id = ?3 AND kind = 0",
         params![seal(db_key, id, "")?, DELETED_HERE, id],
     )?;
@@ -467,8 +513,65 @@ pub fn delete_here(conn: &Connection, db_key: &[u8; 32], id: &str) -> AppResult<
     Ok(())
 }
 
-const DTO_COLUMNS: &str =
-    "id, sender, content, created_at, status, edited_at, deleted, reactions, pinned, starred";
+/// Everything about the file of one message, or None when it announces none.
+pub fn get_file(conn: &Connection, db_key: &[u8; 32], local_username: &str, id: &str) -> AppResult<Option<FileRow>> {
+    let row = conn
+        .query_row(
+            "SELECT sender, file_here, file_state, content FROM messages WHERE id = ?1 AND file_size IS NOT NULL",
+            params![id],
+            |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get::<_, Vec<u8>>(3)?)),
+        )
+        .optional()?;
+    let Some((sender, here, state, blob)) = row else { return Ok(None) };
+    let content = unseal(db_key, id, &blob)?;
+    Ok(control::parse_file(&content).map(|(header, name)| FileRow {
+        outgoing: sender == local_username,
+        here,
+        state,
+        header,
+        name: name.to_string(),
+    }))
+}
+
+/// Files of the other person that should come here now, the oldest first, with
+/// their size.
+pub fn wanted_files(conn: &Connection, local_username: &str) -> AppResult<Vec<(String, i64)>> {
+    Ok(conn
+        .prepare(
+            "SELECT id, file_size FROM messages
+             WHERE recipient = ?1 AND file_size IS NOT NULL AND file_here = 0 AND file_state = ?2
+             ORDER BY created_at ASC, id ASC",
+        )?
+        .query_map(params![local_username, FILE_GO], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Every message that announces a file, and whether that is supposed to be here.
+pub fn all_files(conn: &Connection) -> AppResult<Vec<(String, bool)>> {
+    Ok(conn
+        .prepare("SELECT id, file_here FROM messages WHERE file_size IS NOT NULL")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?)
+}
+
+pub fn set_file_here(conn: &Connection, id: &str, here: bool) -> AppResult<()> {
+    conn.execute(
+        "UPDATE messages SET file_here = ?1 WHERE id = ?2 AND file_size IS NOT NULL",
+        params![here, id],
+    )?;
+    Ok(())
+}
+
+pub fn set_file_state(conn: &Connection, id: &str, state: i64) -> AppResult<()> {
+    conn.execute(
+        "UPDATE messages SET file_state = ?1 WHERE id = ?2 AND file_size IS NOT NULL AND file_state <> ?3",
+        params![state, id, FILE_ARRIVED],
+    )?;
+    Ok(())
+}
+
+const DTO_COLUMNS: &str = "id, sender, content, created_at, status, edited_at, deleted, reactions, pinned,
+     starred, file_here, file_state";
 
 /// A row as stored; decrypted by [`RawRow::open`].
 struct RawRow {
@@ -482,6 +585,8 @@ struct RawRow {
     reactions: Option<Vec<u8>>,
     pinned: bool,
     starred: bool,
+    file_here: bool,
+    file_state: i64,
 }
 
 impl RawRow {
@@ -497,6 +602,8 @@ impl RawRow {
             reactions: row.get(7)?,
             pinned: row.get(8)?,
             starred: row.get(9)?,
+            file_here: row.get(10)?,
+            file_state: row.get(11)?,
         })
     }
 
@@ -529,6 +636,8 @@ impl RawRow {
             peer_reaction: reactions.into_values().next().map(|(emoji, _)| emoji),
             pinned: self.pinned,
             starred: self.starred,
+            file_here: self.file_here,
+            file_state: self.file_state,
         })
     }
 }
@@ -805,11 +914,12 @@ pub fn import_messages(
         } else {
             Some(seal_reactions(db_key, &m.id, &reactions)?)
         };
+        let file_size = stored_size(&m.content);
         added += tx.execute(
             "INSERT OR IGNORE INTO messages(id, conversation_id, sender, recipient, content,
                     created_at, status, read_acked, edited_at, deleted, needs_send,
-                    reactions, pinned, pin_changed_at, starred)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                    reactions, pinned, pin_changed_at, starred, file_size, file_state)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 m.id,
                 conversation_id(local, peer),
@@ -825,6 +935,9 @@ pub fn import_messages(
                 m.pinned_at.is_some() && !m.deleted,
                 m.pinned_at.unwrap_or(0),
                 m.starred && !m.deleted,
+                file_size,
+                // Files are not in a backup. The other person may still have it.
+                if file_size.is_some() { FILE_HOLD } else { FILE_GO },
             ],
         )?;
     }
@@ -1164,6 +1277,52 @@ mod tests {
         drop((conn, other));
         let _ = std::fs::remove_dir_all(dir);
         let _ = std::fs::remove_dir_all(dir2);
+    }
+
+    #[test]
+    fn files_wait_until_they_are_here_or_gone() {
+        let (dir, mut conn) = open_test("files");
+        let file = |size: u64| {
+            let header = FileHeader { key: "a2V5".into(), size, width: None, height: None };
+            control::encode_file(None, &header, "photo.jpg").unwrap()
+        };
+        let wanted = |conn: &Connection| -> Vec<String> {
+            wanted_files(conn, "alpha").unwrap().into_iter().map(|(id, _)| id).collect()
+        };
+        add(&conn, "text", "beta", "hello", 1);
+        add(&conn, "small", "beta", &file(5), 2);
+        add(&conn, "big", "beta", &file(files::ASK_ABOVE + 1), 3);
+        add(&conn, "mine", "alpha", &file(files::ASK_ABOVE + 1), 4);
+        assert_eq!(wanted(&conn), ["small"]);
+        assert_eq!(get(&conn, "big").file_state, FILE_HOLD);
+        set_file_state(&conn, "big", FILE_GO).unwrap();
+        set_file_here(&conn, "small", true).unwrap();
+        assert_eq!(wanted(&conn), ["big"]);
+        let row = get_file(&conn, &KEY, "alpha", "small").unwrap().unwrap();
+        assert!(!row.outgoing && row.here && row.name == "photo.jpg" && row.header.size == 5);
+        assert!(get_file(&conn, &KEY, "alpha", "text").unwrap().is_none());
+
+        // Only the person who gets a file can say that it has arrived.
+        add(&conn, "f1", "alpha", &control::encode_file_state("mine", true), 5);
+        assert_eq!(get(&conn, "mine").file_state, FILE_GO);
+        add(&conn, "f2", "beta", &control::encode_file_state("mine", true), 6);
+        add(&conn, "f3", "beta", &control::encode_file_state("mine", false), 7);
+        assert_eq!(get(&conn, "mine").file_state, FILE_ARRIVED);
+
+        // From a backup it does not start by itself.
+        let saved = export_messages(&conn, &KEY).unwrap();
+        delete_all_messages(&conn).unwrap();
+        import_messages(&mut conn, &KEY, "alpha", "beta", &saved).unwrap();
+        let small = get(&conn, "small");
+        assert!(!small.file_here && small.file_state == FILE_HOLD && wanted(&conn).is_empty());
+
+        // A deleted message announces nothing any more.
+        add(&conn, "d1", "beta", &control::encode_delete("small"), 8);
+        delete_here(&conn, &KEY, "big").unwrap();
+        let left: Vec<String> = all_files(&conn).unwrap().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(left, ["mine"]);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

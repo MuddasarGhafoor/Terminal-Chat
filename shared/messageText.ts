@@ -24,8 +24,39 @@ const REPLY_SEP = String.fromCharCode(0x1f);
 export interface ParsedContent {
   /** Id of the message this one replies to, or null for a normal message. */
   replyToId: string | null;
-  /** The human-visible message text (header stripped). */
+  /** The human-visible message text (header stripped); of a file, its name. */
   body: string;
+  /** Set when the message announces a file. */
+  file: FileInfo | null;
+}
+
+// A message that announces a file has a header too. The file itself never goes
+// through the relay (see desktop/src/lib/transfers.ts):
+//
+//     <FS> {"key":...,"size":...} <US> name of the file
+//
+// FILE SEPARATOR is U+001C. The desktop backend has the same format in
+// desktop/src-tauri/src/control.rs. The key in it is only used there.
+const FILE_START = String.fromCharCode(0x1c);
+
+export interface FileInfo {
+  /** In bytes. */
+  size: number;
+  /** Of a picture or a video, when the sender could tell. */
+  width?: number;
+  height?: number;
+}
+
+function parseFile(content: string): { file: FileInfo; name: string } | null {
+  if (!content.startsWith(FILE_START)) return null;
+  const sep = content.indexOf(REPLY_SEP);
+  try {
+    const { size, width, height } = JSON.parse(content.slice(1, sep)) as FileInfo;
+    if (typeof size !== "number") return null;
+    return { file: { size, width, height }, name: content.slice(sep + 1) };
+  } catch {
+    return null;
+  }
 }
 
 /** Wrap a body with a reply header pointing at the original message id. */
@@ -35,13 +66,17 @@ export function encodeReply(replyToId: string, body: string): string {
 
 /** Split stored content into its reply reference (if any) and visible body. */
 export function parseMessageContent(content: string): ParsedContent {
+  let replyToId: string | null = null;
+  let body = content;
   if (content.startsWith(REPLY_START)) {
     const sep = content.indexOf(REPLY_SEP);
     if (sep > 1) {
-      return { replyToId: content.slice(1, sep), body: content.slice(sep + 1) };
+      replyToId = content.slice(1, sep);
+      body = content.slice(sep + 1);
     }
   }
-  return { replyToId: null, body: content };
+  const announced = parseFile(body);
+  return announced ? { replyToId, body: announced.name, file: announced.file } : { replyToId, body, file: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -54,6 +89,8 @@ export function parseMessageContent(content: string): ParsedContent {
 //     <GS> D <US> targetId                      (delete for everyone)
 //     <GS> R <US> targetId <US> emoji           (react; no emoji takes it back)
 //     <GS> P <US> targetId <US> 1 or 0          (pin or unpin)
+//     <GS> F <US> targetId <US> 1 or 0          (a file has arrived, or is not wanted;
+//                                                only the desktop knows this one yet)
 //
 // GROUP SEPARATOR (U+001D) never starts a typed message. The desktop backend
 // has the same format in desktop/src-tauri/src/control.rs.

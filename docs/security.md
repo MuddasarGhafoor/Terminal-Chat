@@ -31,6 +31,20 @@ opens on the other.
 - The **relay only ever sees the sealed version** - it has no keys and cannot read
   anything.
 
+### Files
+
+- Every file has its **own random key**, which only travels inside the encrypted message.
+  The file is sealed with it (AES-256-GCM, in numbered blocks) before it leaves, so
+  blocks cannot be read, changed or swapped on the way. The direct connection is encrypted
+  once more by WebRTC.
+- The texts that set up the connection are sealed with the conversation key, so nobody else
+  can answer them, not even the relay.
+- A direct connection has one consequence: **both computers learn each other's internet
+  address**, as with a call in most messengers. The STUN servers of Cloudflare and Google
+  see the address of an app too, but nothing about the chat or the file.
+- A file from the other person is marked as coming from the internet, so Windows treats it
+  with the same care as a download. Programs and scripts are not opened from the chat.
+
 ## 2. Password hashing
 
 Your password is never stored directly. It is turned into a **hash** - a one-way
@@ -60,6 +74,10 @@ so does an old setup file: delete installers and setup files you no longer need.
   encrypted **again** with a **database key** derived from your password. So the
   database file is unreadable without your password. Each device keeps its own
   encrypted database.
+- **Files on disk** stay sealed as they were sent; their keys are in the messages, so they
+  are unreadable without your password too. "Open" makes a readable copy for the program
+  that shows it, and "Save as" one where you want it. The first is removed when the app
+  closes, the second is yours to look after.
 - **Your private key on disk:** stored in `identity.json` **encrypted with your
   password** (AES-256-GCM). Useless to anyone who copies the file.
 - **Small UI state** (look, recent emoji, the notification toggle) is the only
@@ -75,6 +93,7 @@ so does an old setup file: delete installers and setup files you no longer need.
 | Who is online / last seen | Your private key |
 | Encrypted message blobs, ids, timestamps | The actual message text |
 | Which user (and device) a blob is addressed to | Anything decrypted |
+| That two apps are setting up a direct connection | Files, their names and sizes |
 
 The relay authenticates apps with a per-user **token**, but it only ever stores
 the token's **SHA-256 digest**, not the token itself - so even a full compromise

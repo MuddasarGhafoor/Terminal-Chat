@@ -25,6 +25,8 @@ tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-opener = "2"
+# Asks where to save a file.
+tauri-plugin-dialog = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -39,6 +41,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 argon2 = { workspace = true }
 aes-gcm = { workspace = true }
+# AES-GCM for files, which is much faster; rustls uses it too.
+ring = "0.17"
 x25519-dalek = { workspace = true }
 hkdf = { workspace = true }
 sha2 = { workspace = true }

@@ -37,7 +37,8 @@ presence, lock).
 | `db.rs` | The encrypted SQLite schema and queries (content is sealed before it is written). |
 | `ws_client.rs` | The relay WebSocket client: reconnect/backoff, fan-out/echo handling, receipts, storing acks. |
 | `device.rs` | The stable per-install device id used for store-and-forward. |
-| `control.rs` | Edits, deletions, reactions and pins, which travel inside the encrypted content. |
+| `control.rs` | Edits, deletions, reactions, pins and the announcements of files, which travel inside the encrypted content. |
+| `files.rs` | Files on disk: sealing, checking, showing, saving and tidying up. |
 | `setup.rs` | First-run setup: creates both accounts or reads a setup file. |
 | `backup.rs` | The encrypted backup file. |
 | `auto_backup.rs` | Automatic backups at midnight and on closing. |
@@ -47,7 +48,7 @@ presence, lock).
 | `badge.rs` | The number of new messages on the taskbar and tray icons. |
 | `log_file.rs` | The log file with technical events. |
 | `shortcut.rs` | The panic key, caught for the whole computer. |
-| `commands.rs` | The IPC command surface the frontend calls. |
+| `commands.rs`, `file_commands.rs` | The IPC command surface the frontend calls; the second one is for files. |
 | `state.rs` | In-memory app state (session, relay handle, presence, device id, device settings). |
 
 ## Frontend structure
@@ -60,7 +61,9 @@ line) or `Composer.tsx` (the message box). Both share `hooks/useComposer.ts` (te
 code) and `hooks/useCommands.ts`, and the two consoles share `PromptLine.tsx`. Around them:
 `TopBar.tsx` (peer presence + actions + search),
 `MessageMenu.tsx`, `PinnedBar.tsx`, `StarredDialog.tsx`, `SettingsDialog.tsx` with
-one file per section, and `Setup.tsx` (first run). The reply/emoji/link/formatting
+one file per section, and `Setup.tsx` (first run). Files are drawn by `FileMessage.tsx`
+(as text or with a preview) and `FileDialog.tsx`, added by `lib/sendFiles.ts` and moved
+between the two apps by `lib/transfers.ts`. The reply/emoji/link/formatting
 logic (`messageText`) and the words and commands of the terminal (`console`) are
 shared modules, imported via the `@shared` alias, so they are identical to mobile.
 
@@ -90,9 +93,10 @@ testing.
 ## Local data
 
 At runtime the app keeps, in the OS per-app data directory: the encrypted SQLite
-database (one per user), the device id, and a small non-secret settings file
+database and the sealed files (per user), the device id, and a small non-secret settings file
 (notifications, close to tray, panic key, wrong passwords in a row). Window size and position are remembered across launches.
-Nothing readable is written anywhere without your password.
+Nothing readable is written anywhere without your password, except the copy of a file you
+open or save.
 
 ## Requirements (summary)
 

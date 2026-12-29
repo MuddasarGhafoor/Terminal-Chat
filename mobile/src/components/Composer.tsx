@@ -1,7 +1,7 @@
 import React, {useState} from 'react';
 import {Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
 import {Bold, Check, Code, Italic, SendHorizontal, Smile, SquareCode, Type, X} from 'lucide-react-native';
-import {parseMessageContent, replyPreview} from '@shared/messageText';
+import {messagePreview} from '@shared/files';
 import {MAX_CHARS, useComposer, type ComposerProps} from '../lib/useComposer';
 import {EmojiPicker} from './EmojiPicker';
 
@@ -62,7 +62,7 @@ export function Composer(props: ComposerProps) {
               {editing ? 'Edit message' : target.message.direction === 'out' ? 'You' : peerName}
             </Text>
             <Text style={[styles.replyText, {color: colors.fgDim}]} numberOfLines={1}>
-              {replyPreview(parseMessageContent(target.message.content).body)}
+              {messagePreview(target.message.content)}
             </Text>
           </View>
           <Pressable

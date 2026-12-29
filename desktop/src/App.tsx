@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, on } from "./api";
 import { useIdle } from "./hooks/useIdle";
 import { usePanicKey } from "./hooks/usePanicKey";
+import { startTransfers } from "./lib/transfers";
 import {
   DEFAULT_LOOK,
   lookFrom,
@@ -95,6 +96,18 @@ export function App() {
       })
       .catch(() => undefined);
     setChat({ session, goal });
+    startTransfers(session);
+  }, []);
+
+  // A file that is dropped where nothing takes it must not replace the app.
+  useEffect(() => {
+    const stay = (e: DragEvent) => e.preventDefault();
+    window.addEventListener("dragover", stay);
+    window.addEventListener("drop", stay);
+    return () => {
+      window.removeEventListener("dragover", stay);
+      window.removeEventListener("drop", stay);
+    };
   }, []);
 
   const handleLookChange = useCallback((next: Look) => {

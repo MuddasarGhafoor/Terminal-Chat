@@ -4,7 +4,7 @@
 import React, {useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {Pin, X} from 'lucide-react-native';
-import {parseMessageContent, replyPreview} from '@shared/messageText';
+import {messagePreview} from '@shared/files';
 import type {Message} from '@shared/types';
 import type {ThemeColors} from '../theme/theme';
 
@@ -34,7 +34,7 @@ export function PinnedBar({colors, messages, onShow, onUnpin}: Props) {
           {messages.length > 1 ? `Pinned ${at + 1} of ${messages.length}` : 'Pinned'}
         </Text>
         <Text style={[styles.text, {color: colors.fgDim}]} numberOfLines={1}>
-          {replyPreview(parseMessageContent(message.content).body)}
+          {messagePreview(message.content)}
         </Text>
       </Pressable>
       <Pressable style={styles.close} onPress={() => onUnpin(message)} hitSlop={6} accessibilityLabel="Unpin">

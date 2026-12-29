@@ -1,4 +1,5 @@
-//! Tauri IPC commands: the entire surface the webview may call.
+//! Tauri IPC commands: together with file_commands.rs the entire surface the
+//! webview may call.
 //!
 //! Every command validates its inputs, returns typed results, and reports
 //! failures as user-safe strings via `AppError`. CPU-heavy Argon2id work
@@ -25,6 +26,7 @@ use crate::control;
 use crate::crypto;
 use crate::db::{self, MessageDto, MessagePage, NewMessage, Store};
 use crate::error::{AppError, AppResult};
+use crate::files;
 use crate::log_file;
 use crate::settings::{self, PanicKey};
 use crate::setup::{self, NewAccounts};
@@ -165,6 +167,7 @@ pub async fn login(
     let identity = loaded.identity;
     let (local, peer) = (config.local_user().clone(), config.peer_user().clone());
     let db_path = account::db_path(&app, &local.username)?;
+    let files = files::dir(&app, &local.username)?;
     let session = run_blocking(move || {
         let secret = crypto::decrypt_identity(&identity, &password)?;
         let conv_key =
@@ -179,10 +182,15 @@ pub async fn login(
             &local.x25519_public,
             &peer.x25519_public,
         )?;
+        let store = Store { conn, key };
+        if let Err(e) = files::tidy(&files, &store) {
+            warn!("cannot tidy up the files: {e}");
+        }
         Ok(Arc::new(Session {
             username: local.username,
             peer_username: peer.username,
-            db: std::sync::Mutex::new(Store { conn, key }),
+            db: std::sync::Mutex::new(store),
+            files,
             conv_key,
             opened: AtomicBool::new(false),
         }))
@@ -302,7 +310,7 @@ fn checked_content(content: &str) -> AppResult<String> {
             "The message is longer than {MAX_MESSAGE_CHARS} characters."
         )));
     }
-    if control::is_control(content) {
+    if control::is_control(content) || control::is_file(content) {
         return Err(AppError::InvalidInput("The message cannot be sent.".into()));
     }
     Ok(content.to_string())
@@ -312,6 +320,23 @@ fn checked_content(content: &str) -> AppResult<String> {
 /// Storing comes first, so it survives a crash or a lost connection.
 fn store_and_send(state: &AppState, session: &Session, content: &str) -> AppResult<String> {
     let id = uuid::Uuid::new_v4().to_string();
+    store_and_send_with(state, session, id.clone(), content, |_| Ok(()))?;
+    Ok(id)
+}
+
+/// Hand a change to a message to the relay.
+pub fn send_control(state: &AppState, session: &Session, content: &str) -> AppResult<()> {
+    store_and_send(state, session, content).map(|_| ())
+}
+
+/// The same with a given id. `then` completes the stored message before it goes out.
+pub fn store_and_send_with(
+    state: &AppState,
+    session: &Session,
+    id: String,
+    content: &str,
+    then: impl FnOnce(&Store) -> AppResult<()>,
+) -> AppResult<()> {
     let created_at = now_ms();
     {
         let store = session.db.lock().expect("db lock");
@@ -329,14 +354,15 @@ fn store_and_send(state: &AppState, session: &Session, content: &str) -> AppResu
                 needs_send: true,
             },
         )?;
+        then(&store)?;
     }
     if let Some(ws) = state.ws_handle().filter(|ws| ws.is_connected()) {
-        ws_client::send_envelope(session, &ws, id.clone(), content, created_at);
+        ws_client::send_envelope(session, &ws, id, content, created_at);
     }
-    Ok(id)
+    Ok(())
 }
 
-fn stored_message(session: &Session, id: &str) -> AppResult<MessageDto> {
+pub fn stored_message(session: &Session, id: &str) -> AppResult<MessageDto> {
     let store = session.db.lock().expect("db lock");
     db::get_message(&store.conn, &store.key, &session.username, id)?
         .ok_or_else(|| AppError::InvalidInput("The message is no longer here.".into()))
@@ -356,8 +382,8 @@ pub fn edit_message(state: State<'_, AppState>, id: String, content: String) -> 
     let session = state.current_session()?;
     let content = checked_content(&content)?;
     let current = stored_message(&session, &id)?;
-    if current.direction != "out" || current.deleted {
-        return Err(AppError::InvalidInput("Only your own messages can be edited.".into()));
+    if current.direction != "out" || current.deleted || control::is_file(&current.content) {
+        return Err(AppError::InvalidInput("Only your own text messages can be edited.".into()));
     }
     if current.content != content {
         store_and_send(&state, &session, &control::encode_edit(&id, &content))?;
@@ -375,14 +401,23 @@ pub fn delete_message(
 ) -> AppResult<Option<MessageDto>> {
     let session = state.current_session()?;
     if !for_everyone {
-        let store = session.db.lock().expect("db lock");
-        db::delete_here(&store.conn, &store.key, &id)?;
+        let waiting = files::row(&session, &id).is_ok_and(|row| !row.outgoing && !row.here);
+        {
+            let store = session.db.lock().expect("db lock");
+            db::delete_here(&store.conn, &store.key, &id)?;
+        }
+        files::remove(&session.files, &id);
+        // Otherwise the other person would wait forever for it to arrive.
+        if waiting {
+            send_control(&state, &session, &control::encode_file_state(&id, false))?;
+        }
         return Ok(None);
     }
     if stored_message(&session, &id)?.direction != "out" {
         return Err(AppError::InvalidInput("Only your own messages can be deleted for everyone.".into()));
     }
     store_and_send(&state, &session, &control::encode_delete(&id))?;
+    files::remove(&session.files, &id);
     stored_message(&session, &id).map(Some)
 }
 
@@ -484,7 +519,7 @@ pub fn get_peer_status(app: AppHandle, state: State<'_, AppState>) -> PeerStatus
 }
 
 /// Run slow work off the UI thread.
-async fn run_blocking<T: Send + 'static>(
+pub async fn run_blocking<T: Send + 'static>(
     work: impl FnOnce() -> AppResult<T> + Send + 'static,
 ) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(work)
@@ -508,6 +543,7 @@ pub async fn delete_chat(
         let store = session.db.lock().expect("db lock");
         db::delete_all_messages(&store.conn)?;
     }
+    files::remove_all(&session.files)?;
     auto_backup::delete_all(&app, &session.username)?;
     info!("local conversation history deleted");
     Ok(())
@@ -628,7 +664,7 @@ pub fn open_link(app: AppHandle, url: String) -> AppResult<()> {
 }
 
 /// Remember a saved file, so the UI can offer to show it.
-fn remember_saved(state: &AppState, path: std::path::PathBuf) -> String {
+pub fn remember_saved(state: &AppState, path: std::path::PathBuf) -> String {
     let shown = path.display().to_string();
     *state.last_saved.lock().expect("state lock") = Some(path);
     shown

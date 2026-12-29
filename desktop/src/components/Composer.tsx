@@ -6,9 +6,9 @@
 // starts with / is a command (see shared/console.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, Smile, SendHorizontal, Type, X } from "lucide-react";
+import { Check, File, MapPin, Paperclip, Smile, SendHorizontal, Type, X } from "lucide-react";
 import { waitingText } from "@shared/console";
-import { parseMessageContent, replyPreview } from "@shared/messageText";
+import { messagePreview } from "@shared/files";
 import { useCommands, type OuterCommand } from "../hooks/useCommands";
 import { CODE_HINT, FORMATS, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
 import type { Theme } from "../types";
@@ -22,7 +22,7 @@ interface BoxProps extends ComposerProps {
 export function Composer(props: BoxProps) {
   const { theme, peerName, target, onCancelTarget, error, waiting, onCommand } = props;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [popover, setPopover] = useState<"emoji" | "format" | null>(null);
+  const [popover, setPopover] = useState<"emoji" | "format" | "attach" | null>(null);
   const composer = useComposer(props, textareaRef);
   const { text, type, busy, editing, insert, applyFormat, editKey, inCode } = composer;
   const { output, closeOutput, enter, complete } = useCommands(composer, onCommand, () => setPopover("emoji"));
@@ -74,7 +74,7 @@ export function Composer(props: BoxProps) {
   };
 
   const hasCode = text.includes("```");
-  const toggle = (which: "emoji" | "format") => setPopover((open) => (open === which ? null : which));
+  const toggle = (which: NonNullable<typeof popover>) => setPopover((open) => (open === which ? null : which));
 
   return (
     <div className="composer">
@@ -99,6 +99,31 @@ export function Composer(props: BoxProps) {
               <format.icon size={16} />
               {format.label}
               {format.keys && <span className="menu__keys">{format.keys}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {popover === "attach" && (
+        <div className="composer__popover menu menu--anchored" role="menu" ref={anchorRef}>
+          {(
+            [
+              ["file", "Files, pictures, videos", File],
+              ["location", "Your location", MapPin],
+            ] as const
+          ).map(([name, label, Icon]) => (
+            <button
+              key={name}
+              type="button"
+              role="menuitem"
+              className="menu__item"
+              onClick={() => {
+                setPopover(null);
+                onCommand({ name });
+              }}
+            >
+              <Icon size={16} />
+              {label}
             </button>
           ))}
         </div>
@@ -131,7 +156,7 @@ export function Composer(props: BoxProps) {
               {editing ? "Edit message" : target.message.direction === "out" ? "You" : peerName}
             </span>
             <span className="composer__reply-text">
-              {replyPreview(parseMessageContent(target.message.content).body)}
+              {messagePreview(target.message.content)}
             </span>
           </div>
           <button
@@ -148,6 +173,15 @@ export function Composer(props: BoxProps) {
 
       <div className="composer__row">
         <div className="composer__buttons" ref={buttonsRef}>
+          <button
+            type="button"
+            className={`composer__btn ${popover === "attach" ? "is-active" : ""}`}
+            onClick={() => toggle("attach")}
+            title="Send a file or your location"
+            aria-label="Send a file or your location"
+          >
+            <Paperclip size={20} />
+          </button>
           <button
             type="button"
             className={`composer__btn ${popover === "emoji" ? "is-active" : ""}`}

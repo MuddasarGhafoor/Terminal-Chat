@@ -1,7 +1,8 @@
 import React from 'react';
 import {Linking, Pressable, StyleSheet, Text, View} from 'react-native';
 import {linePrefix} from '@shared/console';
-import {analyzeEmoji, parseFormatting, parseMessageContent, replyPreview, type TextSpan} from '@shared/messageText';
+import {messagePreview} from '@shared/files';
+import {analyzeEmoji, parseFormatting, parseMessageContent, type TextSpan} from '@shared/messageText';
 import {STATUS, type LineStyle, type Message} from '@shared/types';
 import {FONT_MONO, TERMINAL, type ThemeColors} from '../theme/theme';
 import {formatTime} from '../lib/format';
@@ -102,7 +103,7 @@ export function MessageBubble({
     if (original) {
       quote = {
         name: original.direction === 'out' ? 'You' : peerName,
-        text: original.deleted ? 'Message deleted' : replyPreview(parseMessageContent(original.content).body),
+        text: original.deleted ? 'Message deleted' : messagePreview(original.content),
         available: true,
       };
     } else {

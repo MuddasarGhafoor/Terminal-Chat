@@ -12,6 +12,9 @@
 //!   conversation key; each message is sealed with AES-256-GCM under a
 //!   fresh random 96-bit nonce, with AAD binding sender, recipient,
 //!   message id and timestamp (prevents replay into a different context).
+//! * Files: every file is sealed under a random key of its own, in numbered blocks
+//!   (AES-256-GCM, the number is the nonce). The key travels inside the message
+//!   that announces the file.
 //! * Storage: message plaintext is sealed with AES-256-GCM under the
 //!   database key before it ever reaches SQLite.
 
@@ -23,6 +26,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use hkdf::Hkdf;
 use rand::RngCore;
+use ring::aead;
 use sha2::Sha256;
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
@@ -100,6 +104,51 @@ pub fn aead_decrypt(key: &[u8; 32], nonce: &[u8], ciphertext: &[u8], aad: &[u8])
     cipher
         .decrypt(Nonce::from_slice(nonce), Payload { msg: ciphertext, aad })
         .map_err(|_| AppError::Crypto("decryption failed (wrong key or tampered data)".into()))
+}
+
+/// A new random 256-bit key.
+pub fn random_key() -> Zeroizing<[u8; 32]> {
+    let mut key = Zeroizing::new([0u8; 32]);
+    rand::rngs::OsRng.fill_bytes(key.as_mut());
+    key
+}
+
+/// Seals the blocks of one file, also with AES-256-GCM. The key must never be used
+/// for a second file, because the nonces are the numbers of the blocks.
+pub struct FileCipher(aead::LessSafeKey);
+
+impl FileCipher {
+    pub fn new(key: &[u8; 32]) -> Self {
+        let key = aead::UnboundKey::new(&aead::AES_256_GCM, key).expect("the key has the right length");
+        FileCipher(aead::LessSafeKey::new(key))
+    }
+
+    fn nonce(index: u64) -> aead::Nonce {
+        let mut nonce = [0u8; 12];
+        nonce[4..].copy_from_slice(&index.to_be_bytes());
+        aead::Nonce::assume_unique_for_key(nonce)
+    }
+
+    pub fn seal(&self, index: u64, block: &[u8]) -> AppResult<Vec<u8>> {
+        let mut sealed = Vec::with_capacity(block.len() + aead::AES_256_GCM.tag_len());
+        sealed.extend_from_slice(block);
+        self.0
+            .seal_in_place_append_tag(Self::nonce(index), aead::Aad::empty(), &mut sealed)
+            .map_err(|_| AppError::Crypto("encryption failed".into()))?;
+        Ok(sealed)
+    }
+
+    /// Fails for a block that was changed or belongs somewhere else.
+    pub fn open(&self, index: u64, sealed: &[u8]) -> AppResult<Vec<u8>> {
+        let mut block = sealed.to_vec();
+        let length = self
+            .0
+            .open_in_place(Self::nonce(index), aead::Aad::empty(), &mut block)
+            .map_err(|_| AppError::Crypto("a part of the file is damaged".into()))?
+            .len();
+        block.truncate(length);
+        Ok(block)
+    }
 }
 
 /// Decrypt the local user's X25519 private key with their password.
@@ -208,5 +257,16 @@ mod tests {
         assert_eq!(k1.as_ref(), k2.as_ref());
         let k3 = derive_key32("different password", &salt).unwrap();
         assert_ne!(k1.as_ref(), k3.as_ref());
+    }
+
+    #[test]
+    fn file_blocks_are_plain_aes_gcm() {
+        let sealed = FileCipher::new(&[7; 32]).seal(258, b"block").unwrap();
+        assert_eq!(sealed, {
+            let nonce = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2];
+            Aes256Gcm::new(&[7; 32].into()).encrypt(Nonce::from_slice(&nonce), b"block".as_slice()).unwrap()
+        });
+        assert_eq!(FileCipher::new(&[7; 32]).open(258, &sealed).unwrap(), b"block");
+        assert!(FileCipher::new(&[7; 32]).open(257, &sealed).is_err());
     }
 }

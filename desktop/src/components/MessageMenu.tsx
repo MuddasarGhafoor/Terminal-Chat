@@ -1,8 +1,10 @@
 // The menu of one message, opened by right-click or the arrow next to it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Copy, Pencil, Pin, PinOff, Reply, Star, StarOff, Trash2 } from "lucide-react";
+import { Copy, Download, Eye, Pencil, Pin, PinOff, Reply, Star, StarOff, Trash2 } from "lucide-react";
+import { parseMessageContent } from "@shared/messageText";
 import type { Message } from "../types";
+import type { FileAction } from "./FileMessage";
 import { ReactionRow } from "./ReactionRow";
 
 export interface MenuPosition {
@@ -25,12 +27,15 @@ interface MessageMenuProps {
   onPin: () => void;
   onStar: () => void;
   onDelete: () => void;
+  /** For a message with a file. */
+  onFile: (action: FileAction) => void;
 }
 
 const MARGIN = 8;
 
 export function MessageMenu(props: MessageMenuProps) {
   const { message, at, onClose } = props;
+  const { file } = parseMessageContent(message.content);
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState(at);
 
@@ -107,8 +112,10 @@ export function MessageMenu(props: MessageMenuProps) {
           {!message.deleted && (
             <>
               {item("Reply", <Reply size={16} />, props.onReply)}
-              {item("Copy", <Copy size={16} />, props.onCopy)}
-              {message.direction === "out" && item("Edit", <Pencil size={16} />, props.onEdit)}
+              {file && item("Show", <Eye size={16} />, () => props.onFile("show"))}
+              {file && message.fileHere && item("Save as", <Download size={16} />, () => props.onFile("save"))}
+              {!file && item("Copy", <Copy size={16} />, props.onCopy)}
+              {!file && message.direction === "out" && item("Edit", <Pencil size={16} />, props.onEdit)}
               {message.pinned
                 ? item("Unpin", <PinOff size={16} />, props.onPin)
                 : item("Pin for both", <Pin size={16} />, props.onPin)}

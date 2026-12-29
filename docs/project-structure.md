@@ -57,7 +57,7 @@ desktop/
 │   ├── api.ts             #   the ONLY bridge to the backend (invoke commands, listen to events)
 │   ├── components/        #   StartScreen, Setup, Chat, TopBar, MessageList, TerminalInput, Composer, dialogs, …
 │   ├── hooks/             #   React hooks
-│   ├── lib/               #   small frontend helpers
+│   ├── lib/               #   small frontend helpers, and transfers.ts: files directly from app to app
 │   ├── assets/            #   logo.svg, the source of the app icons (`pnpm icons`)
 │   ├── styles/            #   CSS (the color palette mobile mirrors)
 │   └── types.ts           #   frontend types
@@ -78,7 +78,9 @@ desktop/
         ├── db.rs          #   encrypted SQLite schema + queries (content sealed before write)
         ├── ws_client.rs   #   relay WebSocket client: connect/backoff, fan-out, receipts, acks
         ├── device.rs      #   stable per-install device id (for store-and-forward)
-        ├── control.rs     #   edits, deletions, reactions and pins inside the encrypted content
+        ├── control.rs     #   edits, deletions, reactions, pins and files inside the encrypted content
+        ├── files.rs       #   sealed files on disk
+        ├── file_commands.rs#  the IPC commands for files
         ├── setup.rs       #   first-run setup (create both accounts / read a setup file)
         ├── backup.rs      #   encrypted backup file
         ├── auto_backup.rs #   backups at midnight and on closing
@@ -152,6 +154,7 @@ shared/            # TypeScript, imported by BOTH desktop (@shared alias) and mo
 ├── protocol.ts    #   wire frames (Hello, Message, ReadAck, presence, …)
 ├── messageText.ts #   reply/change/emoji/link/formatting parsing (identical on both clients)
 ├── console.ts     #   start lines, commands and line styles of the terminal
+├── files.ts       #   kinds and sizes of files, locations, one-line previews
 ├── types.ts       #   shared types
 └── index.ts       #   re-exports
 

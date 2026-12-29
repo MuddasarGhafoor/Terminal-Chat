@@ -28,6 +28,7 @@ import {
   type PeerStatus,
 } from "../types";
 import type { OuterCommand } from "../hooks/useCommands";
+import { setMoving } from "../lib/transfers";
 import { TopBar } from "./TopBar";
 import { MessageList, type Unread } from "./MessageList";
 import { MessageMenu, type MenuPosition } from "./MessageMenu";
@@ -37,6 +38,10 @@ import { DeleteMessageDialog } from "./DeleteMessageDialog";
 import { EmojiDialog } from "./EmojiDialog";
 import { PinnedBar } from "./PinnedBar";
 import { SettingsDialog } from "./SettingsDialog";
+import { FileDialog } from "./FileDialog";
+import type { FileAction } from "./FileMessage";
+import { LocationDialog } from "./LocationDialog";
+import { SendFilesDialog } from "./SendFilesDialog";
 import { StarredDialog } from "./StarredDialog";
 import { TerminalInput } from "./TerminalInput";
 
@@ -66,8 +71,9 @@ interface ChatProps {
 }
 
 type Dialog =
-  | { kind: "settings" | "starred" | "deleteChat" }
-  | { kind: "deleteMessage" | "react"; message: Message };
+  | { kind: "settings" | "starred" | "deleteChat" | "location" }
+  | { kind: "deleteMessage" | "react" | "file"; message: Message }
+  | { kind: "sendFiles"; files: File[] };
 
 export function Chat({
   session,
@@ -426,9 +432,57 @@ export function Chat({
     [apply]
   );
   const sendTyping = useCallback(() => void api.sendTyping().catch(() => undefined), []);
+  const fileAction = useCallback(
+    (message: Message, action: FileAction) => {
+      switch (action) {
+        case "show":
+          setDialog({ kind: "file", message });
+          break;
+        case "open":
+          void api.openFile(message.id).catch(fail);
+          break;
+        case "save":
+          void api.saveFile(message.id).catch(fail);
+          break;
+        case "go":
+        case "pause":
+          void setMoving(message, action === "go").catch(fail);
+          break;
+        case "cancel":
+          // It has not arrived yet, so it is taken back for both.
+          setDialog(null);
+          void apply(api.deleteMessage(message.id, true) as Promise<Message>);
+          break;
+      }
+    },
+    [apply, fail]
+  );
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
   const openLink = useCallback((url: string) => void api.openLink(url).catch(fail), [fail]);
+
+  const pickRef = useRef<HTMLInputElement>(null);
+  const sendFiles = (list: FileList | null) => {
+    const files = Array.from(list ?? []);
+    if (files.length && target?.kind !== "edit") setDialog({ kind: "sendFiles", files });
+  };
+  // Files can also be dropped anywhere on the chat, or pasted.
+  const [dropping, setDropping] = useState(false);
+  const canDrop = (e: React.DragEvent) => !dialog && e.dataTransfer.types.includes("Files");
+  const sendFilesRef = useRef(sendFiles);
+  sendFilesRef.current = sendFiles;
+  const dialogOpen = dialog !== null;
+  useEffect(() => {
+    if (dialogOpen) return;
+    const onPaste = (e: ClipboardEvent) => {
+      // Text copied from Word also comes with a picture of it.
+      if (!e.clipboardData?.files.length || e.clipboardData.types.includes("text/plain")) return;
+      e.preventDefault();
+      sendFilesRef.current(e.clipboardData.files);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [dialogOpen]);
 
   const copy = (text: string) => {
     navigator.clipboard.writeText(text).catch(() => setError("The text could not be copied."));
@@ -465,6 +519,8 @@ export function Chat({
     const mine = command.name === "edit" || command.name === "delete";
     const theirs = command.name === "react" || command.name === "reply";
     const last = messages.reduce<Message | null>((found, m) => {
+      const textOnly = command.name === "edit" || command.name === "copy";
+      if (textOnly && parseMessageContent(m.content).file) return found;
       const fits = !m.deleted && (mine ? m.direction === "out" : !theirs || m.direction === "in");
       return fits ? m : found;
     }, null);
@@ -502,7 +558,11 @@ export function Chat({
       }
       case "starred":
       case "settings":
+      case "location":
         setDialog({ kind: command.name });
+        return null;
+      case "file":
+        pickRef.current?.click();
         return null;
       case "lock":
         onLock();
@@ -522,8 +582,33 @@ export function Chat({
     onCommand: runCommand,
   };
 
+  const shownFile =
+    dialog?.kind === "file" ? (messages.find((m) => m.id === dialog.message.id) ?? dialog.message) : null;
+  const shownContent = shownFile && !shownFile.deleted ? parseMessageContent(shownFile.content) : null;
+
   return (
-    <div className="chat">
+    <div
+      className="chat"
+      onDragOver={(e) => canDrop(e) && setDropping(true)}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
+      onDrop={(e) => {
+        setDropping(false);
+        if (canDrop(e)) sendFiles(e.dataTransfer.files);
+      }}
+    >
+      <input
+        ref={pickRef}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          sendFiles(e.target.files);
+          // So the same file can be picked again.
+          e.target.value = "";
+        }}
+      />
+      {dropping && <div className="drop-hint">Drop files to send them to {session.peerUsername}</div>}
+
       <TopBar
         peer={peer}
         peerName={session.peerUsername}
@@ -575,6 +660,7 @@ export function Chat({
         onReact={react}
         onJumpToMessage={jumpToMessage}
         onOpenLink={openLink}
+        onFile={fileAction}
       >
         {terminal && <TerminalInput {...composer} userName={session.username} look={look} />}
       </MessageList>
@@ -597,6 +683,7 @@ export function Chat({
           onPin={() => void apply(api.setPinned(menu.message.id, !menu.message.pinned))}
           onStar={() => void apply(api.setStarred(menu.message.id, !menu.message.starred))}
           onDelete={() => setDialog({ kind: "deleteMessage", message: menu.message })}
+          onFile={(action) => fileAction(menu.message, action)}
         />
       )}
 
@@ -616,6 +703,37 @@ export function Chat({
             closeDialog();
             react(dialog.message, emoji);
           }}
+          onClose={closeDialog}
+        />
+      )}
+
+      {dialog?.kind === "sendFiles" && (
+        <SendFilesDialog
+          files={dialog.files}
+          peerName={session.peerUsername}
+          replyTo={target?.message.id}
+          terminal={terminal}
+          onSent={(message) => {
+            upsert(message);
+            setUnread(null);
+            setTarget(null);
+          }}
+          onClose={closeDialog}
+        />
+      )}
+
+      {dialog?.kind === "location" && (
+        <LocationDialog peerName={session.peerUsername} onOpenLink={openLink} onSend={handleSubmit} onClose={closeDialog} />
+      )}
+
+      {shownFile && shownContent?.file && (
+        <FileDialog
+          message={shownFile}
+          file={shownContent.file}
+          name={shownContent.body}
+          peerName={session.peerUsername}
+          clock={look.clock}
+          onFile={fileAction}
           onClose={closeDialog}
         />
       )}

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { StarOff } from "lucide-react";
 import { clockTime } from "@shared/console";
-import { parseMessageContent, replyPreview } from "@shared/messageText";
+import { messagePreview } from "@shared/files";
 import { api, errorText } from "../api";
 import { useEscape } from "../hooks/useEscape";
 import { formatDateSeparator } from "../lib/format";
@@ -44,7 +44,7 @@ export function StarredDialog({ peerName, clock, onShow, onUnstar, onClose }: St
                     {formatDateSeparator(message.timestamp)}, {clockTime(message.timestamp, clock)}
                   </span>
                 </span>
-                <span className="starred__text">{replyPreview(parseMessageContent(message.content).body, 200)}</span>
+                <span className="starred__text">{messagePreview(message.content, 200)}</span>
               </button>
               <button
                 type="button"

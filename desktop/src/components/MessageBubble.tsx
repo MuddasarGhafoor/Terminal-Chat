@@ -11,9 +11,10 @@ import {
   emojiSizeClass,
   parseFormatting,
   parseMessageContent,
-  replyPreview,
 } from "@shared/messageText";
+import { messagePreview, parseLocation } from "@shared/files";
 import { CodeBlock } from "./CodeBlock";
+import { FileMessage, LocationMessage, type FileAction } from "./FileMessage";
 import type { MenuPosition } from "./MessageMenu";
 import { MessageTicks } from "./MessageTicks";
 
@@ -25,6 +26,7 @@ export interface BubbleActions {
   /** Show the quoted original in the chat. */
   onJumpToMessage: (id: string) => void;
   onOpenLink: (url: string) => void;
+  onFile: (msg: Message, action: FileAction) => void;
 }
 
 interface MessageBubbleProps extends BubbleActions {
@@ -141,7 +143,7 @@ function Quote({
         ? "Original message unavailable"
         : original.deleted
           ? "Message deleted"
-          : replyPreview(parseMessageContent(original.content).body);
+          : messagePreview(original.content);
   return (
     <button type="button" className="bubble__quote" onClick={() => onJump(id)} disabled={!original}>
       {original && (
@@ -168,9 +170,11 @@ export const MessageBubble = memo(function MessageBubble({
   onReact,
   onJumpToMessage,
   onOpenLink,
+  onFile,
 }: MessageBubbleProps) {
-  const { replyToId, body } = parseMessageContent(message.content);
-  const emojiClass = message.deleted ? "" : emojiSizeClass(analyzeEmoji(body));
+  const { replyToId, body, file } = parseMessageContent(message.content);
+  const emojiClass = message.deleted || file ? "" : emojiSizeClass(analyzeEmoji(body));
+  const location = parseLocation(body);
 
   const menuBelow = (e: React.MouseEvent, reactions = false) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -205,6 +209,18 @@ export const MessageBubble = memo(function MessageBubble({
   );
   const text = message.deleted ? (
     "Message deleted"
+  ) : file ? (
+    <FileMessage
+      message={message}
+      file={file}
+      name={body}
+      label={highlight(body, searchQuery)}
+      peerName={peerName}
+      terminal={lineStyle !== null}
+      onFile={onFile}
+    />
+  ) : location ? (
+    <LocationMessage place={location.place} terminal={lineStyle !== null} onOpen={() => onOpenLink(location.url)} />
   ) : emojiClass ? (
     <span className="bubble__emoji">{body}</span>
   ) : (

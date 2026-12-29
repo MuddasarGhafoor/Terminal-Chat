@@ -44,6 +44,10 @@ pub const MAX_QUEUE_PER_USER: usize = 10_000;
 /// relay, and apps that do not know it find no such message and ignore it.
 pub const TYPING_ID: &str = "typing";
 
+/// What two apps tell each other to connect directly travels the same way: the id
+/// starts with this, and sealed text follows it.
+pub const SIGNAL_PREFIX: &str = "signal:";
+
 /// Presence states. Exactly three, per specification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]

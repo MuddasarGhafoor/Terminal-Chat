@@ -126,6 +126,29 @@ Edits, deletions, reactions and pins travel the same way: as a message whose con
 is an instruction. "Typing" is a `ReadAck` with a reserved id, sent only while the
 other person has the chat open, and never stored.
 
+### Files
+
+A file does not travel like a message, because the relay would have to carry it. Only a
+message that **announces** it does: name, size and a random key (`control.rs`). The file
+itself is sealed on the sender's computer (`files.rs`) and stays there until the other
+app fetches it directly:
+
+1. Both apps tell each other that they are logged in. This and the next step are
+   **signals**: short sealed texts that the relay passes on at once or not at all, as a
+   `ReadAck` with a reserved prefix (`SIGNAL_PREFIX`).
+2. The app that misses a file sends an *offer*, the other one an *answer*. With them the
+   two open a direct **WebRTC** connection. Two public STUN servers tell each app its own
+   address on the internet. There is no server in between that could forward the file, so
+   some networks do not allow it.
+3. The app asks for one file after the other, from the place where it stopped the last
+   time. It checks every block of 64 KB before it keeps it, and confirms each megabyte so
+   that the sender is never far ahead.
+4. A last message tells the sender that the file has arrived, or that it was removed
+   unseen.
+
+`desktop/src/lib/transfers.ts` runs all this, because the window already contains WebRTC.
+It starts at the first login and goes on while the chat is locked.
+
 ### The wire protocol
 
 Client → relay frames include `Hello` (authenticate: version, username, relay
@@ -223,6 +246,10 @@ relay token, which is separate from the login password. That is why you can see
 - **Encrypted database.** Every message is sealed with a database key (derived
   from your password) before it is written to disk, so even the local file is
   unreadable without your password. Each device keeps its own database.
+- **Files** are in a folder next to the database, sealed with their own keys, which are
+  inside the messages. Deleting the message removes the file. Pictures and videos are
+  opened block by block for the window (`tcfile:` addresses) and never written readable;
+  only "Open" makes a copy for the other program, which is removed when the app closes.
 - **Small UI state** (look, recent emoji, the per-device notification toggle)
   lives outside the database in plain, non-secret storage - no passwords, message
   text, or keys are ever kept there. The notification toggle deliberately lives

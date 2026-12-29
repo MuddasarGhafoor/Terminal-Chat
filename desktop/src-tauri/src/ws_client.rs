@@ -30,7 +30,8 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tracing::{info, warn};
 
 use terminalchat_proto::{
-    to_json, ClientFrame, Envelope, PresenceState, ServerFrame, PROTOCOL_VERSION, TYPING_ID,
+    to_json, ClientFrame, Envelope, PresenceState, ServerFrame, PROTOCOL_VERSION, SIGNAL_PREFIX,
+    TYPING_ID,
 };
 
 use crate::badge::{self, Unread};
@@ -38,6 +39,7 @@ use crate::config::LoadedConfig;
 use crate::control;
 use crate::crypto;
 use crate::db;
+use crate::files;
 use crate::notifications;
 use crate::state::{AppState, Session, WsHandle};
 
@@ -48,6 +50,8 @@ pub const EVT_UPDATED: &str = "tc:updated";
 pub const EVT_STATUS: &str = "tc:status";
 pub const EVT_PEER_PRESENCE: &str = "tc:peer-presence";
 pub const EVT_TYPING: &str = "tc:typing";
+/// The other app says something that is needed to connect directly.
+pub const EVT_SIGNAL: &str = "tc:signal";
 /// How many messages wait because the relay is full; 0 when there is room again.
 pub const EVT_WAITING: &str = "tc:waiting";
 
@@ -91,7 +95,9 @@ impl ReceiptTracker {
     fn sending(&mut self, frame: &ClientFrame) {
         match frame {
             ClientFrame::Ping => self.pings += 1,
-            ClientFrame::ReadAck { ids, .. } if *ids != [TYPING_ID] => {
+            ClientFrame::ReadAck { ids, .. }
+                if *ids != [TYPING_ID] && !ids.iter().any(|id| id.starts_with(SIGNAL_PREFIX)) =>
+            {
                 self.sent.push_back((self.pings + 1, ids.clone()));
             }
             _ => {}
@@ -324,6 +330,11 @@ fn handle_server_frame(app: &AppHandle, frame: ServerFrame) -> Option<String> {
             None
         }
         ServerFrame::Read { ids, .. } => {
+            // Signals from before the login come together with receipts.
+            let (signals, ids): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| id.starts_with(SIGNAL_PREFIX));
+            for signal in signals {
+                receive_signal(app, &signal);
+            }
             apply_status_upgrade(app, ids, db::STATUS_READ);
             None
         }
@@ -369,6 +380,31 @@ fn handle_server_frame(app: &AppHandle, frame: ServerFrame) -> Option<String> {
             }
         }
     }
+}
+
+/// Binds a signal to who says it to whom.
+pub fn signal_aad(from: &str, to: &str) -> Vec<u8> {
+    format!("signal|{from}|{to}").into_bytes()
+}
+
+fn receive_signal(app: &AppHandle, id: &str) {
+    let Ok(session) = app.state::<AppState>().current_session() else { return };
+    let text = crypto::b64_decode(&id[SIGNAL_PREFIX.len()..]).and_then(|sealed| {
+        let (nonce, sealed) = sealed.split_at(sealed.len().min(12));
+        let aad = signal_aad(&session.peer_username, &session.username);
+        crypto::aead_decrypt(&session.conv_key, nonce, sealed, &aad)
+    });
+    match text.map(String::from_utf8) {
+        Ok(Ok(text)) => {
+            let _ = app.emit(EVT_SIGNAL, text);
+        }
+        _ => warn!("ignoring a signal that cannot be opened"),
+    }
+}
+
+/// Show a stored message that has changed.
+pub fn show_change(app: &AppHandle, message: db::MessageDto) {
+    let _ = app.emit(EVT_UPDATED, message);
 }
 
 /// Tell the UI how many messages wait for room on the relay. Returns the number.
@@ -556,6 +592,9 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
         announce(app, Unread::Some(1));
     }
     if let Some(shown) = shown {
+        if shown.deleted {
+            files::remove(&session.files, &shown.id);
+        }
         let _ = app.emit(if is_control { EVT_UPDATED } else { EVT_MESSAGE }, shown);
     }
 }

@@ -21,11 +21,12 @@
         "resizable": true,
         "center": true,
         "backgroundColor": "#0c1017",
-        "visible": false
+        "visible": false,
+        "dragDropEnabled": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: tcfile: http://tcfile.localhost; media-src blob: tcfile: http://tcfile.localhost; font-src 'self' data:"
     }
   },
   "bundle": {

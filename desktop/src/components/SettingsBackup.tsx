@@ -132,8 +132,8 @@ export function SettingsBackup({ clock, onRestored, onBusy }: SettingsBackupProp
             />
           </label>
           <p className="modal__body">
-            A backup is one encrypted file with the whole chat. It opens only with the password you have when you
-            save it.
+            A backup is one encrypted file with the whole chat, but without the files you sent or received. It opens
+            only with the password you have when you save it.
           </p>
           <div className="modal__row">
             <button type="button" className="btn btn--ghost" onClick={() => start({ kind: "save" })}>

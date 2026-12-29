@@ -90,7 +90,19 @@ export interface Message {
   pinned: boolean;
   /** Starred on this device only. */
   starred: boolean;
+  /** The file it announces is on this device. Desktop only so far. */
+  fileHere?: boolean;
+  fileState?: FileState;
 }
+
+/** What happens with the file of a message, as stored on each device. */
+export const FILE_STATE = {
+  GO: 0, // it moves as soon as both people are online
+  HOLD: 1, // it waits for a click here: it is big, or it was paused
+  ARRIVED: 2, // your own file: the other person has it
+  GONE: 3, // it will never move: the sender has it no longer, or it was removed unseen
+} as const;
+export type FileState = (typeof FILE_STATE)[keyof typeof FILE_STATE];
 
 /** The peer's live status, shown in the top bar. */
 export interface PeerStatus {

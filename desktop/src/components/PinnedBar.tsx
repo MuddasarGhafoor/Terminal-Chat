@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { Pin, X } from "lucide-react";
-import { parseMessageContent, replyPreview } from "@shared/messageText";
+import { messagePreview } from "@shared/files";
 import type { Message } from "../types";
 
 interface PinnedBarProps {
@@ -32,7 +32,7 @@ export function PinnedBar({ messages, onShow, onUnpin }: PinnedBarProps) {
         <span className="pinned__label">
           {messages.length > 1 ? `Pinned ${at + 1} of ${messages.length}` : "Pinned"}
         </span>
-        <span className="pinned__text">{replyPreview(parseMessageContent(message.content).body)}</span>
+        <span className="pinned__text">{messagePreview(message.content)}</span>
       </button>
       <button type="button" className="pinned__close" onClick={() => onUnpin(message)} title="Unpin" aria-label="Unpin">
         <X size={16} />

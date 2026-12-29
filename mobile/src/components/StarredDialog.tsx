@@ -3,7 +3,7 @@
 import React from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {StarOff} from 'lucide-react-native';
-import {parseMessageContent, replyPreview} from '@shared/messageText';
+import {messagePreview} from '@shared/files';
 import type {Message} from '@shared/types';
 import {formatDateSeparator, formatTime} from '../lib/format';
 import type {ThemeColors} from '../theme/theme';
@@ -37,7 +37,7 @@ export function StarredDialog({colors, peerName, messages, onShow, onUnstar, onC
               </Text>
             </Text>
             <Text style={[styles.text, {color: colors.fg}]} numberOfLines={3}>
-              {replyPreview(parseMessageContent(message.content).body, 200)}
+              {messagePreview(message.content, 200)}
             </Text>
           </Pressable>
           <Pressable style={styles.unstar} onPress={() => onUnstar(message)} accessibilityLabel="Remove star">

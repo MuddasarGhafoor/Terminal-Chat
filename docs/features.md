@@ -74,6 +74,7 @@ typing `//` first.
 | `/copy`, `/pin`, `/star` | Copy (desktop only), pin or star the last message |
 | `/search TEXT`, `/starred` | Find messages, or show the starred ones |
 | `/emoji` | Pick an emoji |
+| `/file`, `/location` | Send files, or where you are (desktop only) |
 | `/alerts on` or `off` | Notifications |
 | `/view terminal`, `dark` or `light` | Change the view |
 | `/settings`, `/lock` | Open the settings, or lock the chat |
@@ -110,6 +111,32 @@ it on the phone.
   between, the app sends everything unread again.
 - **Long chats stay fast (desktop only).** Only the newest messages are loaded;
   older ones appear as you scroll up. Search covers the whole history.
+
+## Files, pictures, videos and location
+
+Desktop only for now.
+
+- **Send anything up to 2 GB.** Use the paperclip or `/file`, drop files on the chat, or
+  paste them. The app asks before it sends.
+- **Directly from app to app.** A file never goes through the relay, so it costs nothing
+  there. It moves while both apps are running and were unlocked once, also when the chat
+  is locked again or the window is closed to the tray.
+- **Waits for the other person.** Until then the message says so, and the file goes out by
+  itself later. The app keeps its own copy, so you can move or delete the original.
+- **Goes on where it stopped** after a lost connection or a closed app. Both people can
+  pause a file, and the sender can cancel it until it has arrived.
+- **Small ones arrive by themselves**, up to 20 MB. Bigger ones wait for a click on
+  Download.
+- **In the dark and light views** pictures and videos show in the chat, sound has a
+  player, and everything else is a card with Open and Save as.
+- **In the terminal view** a file is one line of text. Clicking it shows the picture or the
+  player, or the choice to open or save it.
+- **Programs and scripts** can be saved, but are never opened from the chat.
+- **Location.** `/location` finds out where the computer is, shows how exact that is and
+  asks before it sends. It is a normal message with a link to a map, so it also reaches
+  someone who is offline.
+- If the networks of both people do not allow a direct connection, the file waits and the
+  app keeps trying.
 
 ## Multi-device
 
@@ -190,7 +217,8 @@ it on the phone.
 - **Encrypted local database** - even your own on-disk copy is unreadable without
   your password.
 - **Encrypted backup (desktop only).** Save the whole chat to one encrypted file and
-  restore it later, also on a new computer. Your password opens it.
+  restore it later, also on a new computer. Your password opens it. Files are not part of
+  it, only their names.
 - **Automatic backup (desktop only).** Every night at 12, and when the app or the
   computer is shut down, the chat is saved to the same kind of file. The last 7 days are
   kept, one file for each. That needs a login since the app was started; a locked chat is
@@ -213,6 +241,5 @@ it on the phone.
 
 ## Deliberate non-features
 
-Registration, profiles, groups, channels, contacts, voice, video, file/image
-attachments, stickers, and stories are **intentionally absent by design** and will
-not be added. TerminalChat is a private line between exactly two people.
+Registration, profiles, groups, channels, contacts, voice and video calls, stickers,
+and stories are **intentionally absent by design** and will not be added. TerminalChat is a private line between exactly two people.

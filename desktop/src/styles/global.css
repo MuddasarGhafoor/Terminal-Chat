@@ -1054,6 +1054,213 @@ ul.auth-box__text {
   }
 }
 
+/* Files, pictures, videos and locations */
+.file {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 100%;
+  margin-bottom: 3px;
+  white-space: normal;
+}
+.file--card {
+  width: 290px;
+}
+/* A picture almost fills its bubble. */
+.file--media {
+  max-width: calc(100% + 10px);
+  margin: -2px -5px 3px;
+}
+.file--media .file__status {
+  padding: 0 5px;
+}
+.file button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.file__frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.22);
+  border: none;
+  border-radius: 7px;
+}
+.file__frame img,
+.file__frame video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.file__badge {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 46px;
+  height: 46px;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 23px;
+  color: #fff;
+}
+.file__badge--wide {
+  width: auto;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.file__card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  background: rgba(0, 0, 0, 0.14);
+  border: none;
+  border-radius: 7px;
+  text-align: left;
+}
+.file__card svg {
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+.file__names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.file__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file__size,
+.file__status {
+  font-size: 0.86em;
+  opacity: 0.8;
+}
+.file__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  max-width: 330px;
+}
+.file__status button {
+  padding: 0;
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.file__bar {
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  background: rgba(127, 127, 127, 0.35);
+  border-radius: 2px;
+}
+.file__bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+.file__buttons {
+  display: flex;
+  gap: 6px;
+}
+.file__buttons button {
+  flex: 1;
+  padding: 5px 0;
+  background: rgba(127, 127, 127, 0.16);
+  border: none;
+  border-radius: 7px;
+}
+.file__buttons button:hover,
+.file__card:hover {
+  background: rgba(127, 127, 127, 0.28);
+}
+.file audio {
+  width: 100%;
+  height: 38px;
+}
+:root:not([data-theme="light"]) audio {
+  color-scheme: dark;
+}
+:root[data-theme="light"] .file__frame {
+  background: rgba(0, 0, 0, 0.1);
+}
+:root[data-theme="light"] .file__card {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+/* In the terminal view a file is only text. */
+.file-line button {
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  user-select: text;
+  cursor: pointer;
+}
+.file-line__name span {
+  color: var(--tick-read);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.file-line__name:hover {
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.file-line__size {
+  color: var(--fg-dim);
+}
+.file-line__status {
+  display: block;
+  color: var(--term-yellow);
+}
+.file-line__status button,
+.file-line__actions button {
+  margin-right: 1ch;
+  color: var(--fg-dim);
+  text-transform: lowercase;
+}
+.file-line__status button::before,
+.file-line__actions button::before {
+  content: "[";
+}
+.file-line__status button::after,
+.file-line__actions button::after {
+  content: "]";
+}
+.file-line__status button:hover,
+.file-line__actions button:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.drop-hint {
+  position: absolute;
+  inset: 10px;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--overlay);
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  color: #fff;
+  font-size: 17px;
+  pointer-events: none;
+}
+
 /* Emoji-only messages: enlarged, background-free bubbles (WhatsApp style). */
 .bubble--emoji {
   background: transparent;
@@ -1307,6 +1514,57 @@ ul.auth-box__text {
 }
 .modal--wide {
   width: min(620px, 92vw);
+}
+/* A picture or a player */
+.modal--media {
+  width: min(900px, 94vw);
+}
+.media {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 260px);
+  margin: 0 auto 6px;
+  border-radius: 6px;
+}
+audio.media {
+  width: 100%;
+}
+.modal__title--name {
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.send-files {
+  max-height: 45vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.send-files__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  font-size: 13.5px;
+}
+.send-files__item img {
+  width: 44px;
+  height: 44px;
+  margin: 3px 0;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.send-files__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.send-files__size {
+  color: var(--fg-dim);
+}
+.send-files__size.is-error {
+  color: var(--danger);
 }
 .modal__title {
   margin: 0 0 12px;

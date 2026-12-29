@@ -299,6 +299,9 @@ export function Chat({
     switch (command.name) {
       case 'copy':
         return 'Copying does not work on the phone.';
+      case 'file':
+      case 'location':
+        return 'The phone cannot send this yet.';
       case 'react':
       case 'reply':
       case 'edit':

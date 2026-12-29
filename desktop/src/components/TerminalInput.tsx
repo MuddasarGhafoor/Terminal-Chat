@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { inputPrompt, linePrefix, waitingText } from "@shared/console";
-import { parseMessageContent, replyPreview } from "@shared/messageText";
+import { messagePreview } from "@shared/files";
 import { useCommands, type OuterCommand } from "../hooks/useCommands";
 import { CODE_HINT, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
 import type { Look } from "../types";
@@ -75,7 +75,7 @@ export function TerminalInput(props: TerminalInputProps) {
       {target && (
         <div className="line-input__target">
           {editing ? "edit" : `reply to ${target.message.direction === "out" ? userName : peerName}`}:{" "}
-          {replyPreview(parseMessageContent(target.message.content).body)}{" "}
+          {messagePreview(target.message.content)}{" "}
           <button type="button" onClick={onCancelTarget}>
             [cancel]
           </button>
