@@ -42,6 +42,8 @@ export type PanicKey = "Off" | "F6" | "F7" | "F8" | "F9" | "Pause";
 
 export interface DeviceOptions {
   closeToTray: boolean;
+  /** Locking Windows locks the chat too. */
+  lockWithSystem: boolean;
   startWithSystem: boolean;
   panicKey: PanicKey;
 }

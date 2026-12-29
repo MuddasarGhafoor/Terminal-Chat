@@ -84,9 +84,9 @@ Each client is a **UI** on top of a **core** that does the real work.
 
 The UI has two screens: the **start screen**, a console that asks for the password
 after the command `chat` or `settings`, and the **chat**. Locking (the lock button,
-the panic key, being idle) goes back to the start screen, but never tears down the
-live session. The words and commands of both screens are in `shared/console.ts`, so
-they are the same on every device.
+the panic key, being idle, locking Windows) goes back to the start screen, but
+never tears down the live session. The words and commands of both screens are in
+`shared/console.ts`, so they are the same on every device.
 
 ---
 

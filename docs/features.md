@@ -20,6 +20,8 @@ encryption, and the relay.
 - **Panic key (desktop only).** One key press locks the chat at once, also while
   another program is in front. The window stays open. It is F9 at first; choose another key, or none, in
   Settings.
+- **Locks with Windows (desktop only).** Locking the computer, with Win+L or because
+  it was left alone, locks the chat too. Settings can turn this off.
 - **Tray and startup (desktop only).** Closing the window keeps the app running in
   the tray; a click on its icon brings it back. It can also start with Windows, hidden.
   Only one copy runs at a time.
@@ -139,7 +141,7 @@ encryption, and the relay.
 ## Notifications
 
 - **Content-free alerts.** An incoming message shows "New message" - never a name or
-  the text - whenever you are not looking at the chat. Tapping it opens the app,
+  the text - whenever you are not looking at the chat. A click or tap opens the app,
   which still asks for the password when it is locked.
 - **Per-device toggle.** The top bar turns notifications on or off
   **for this device only**. It is not synchronized - you can have them on for your

@@ -16,6 +16,8 @@ mod settings;
 mod setup;
 mod shortcut;
 mod state;
+#[cfg(windows)]
+mod system_lock;
 mod window;
 mod ws_client;
 
@@ -69,6 +71,7 @@ pub fn run() {
             Some(vec![window::HIDDEN_ARG]),
         ))
         .plugin(tauri_plugin_opener::init())
+        // On Windows the app shows its notifications itself (see notifications.rs).
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::new())
@@ -98,6 +101,7 @@ pub fn run() {
             commands::set_notifications_enabled,
             commands::get_device_options,
             commands::set_close_to_tray,
+            commands::set_lock_with_system,
             commands::set_start_with_system,
             commands::set_panic_key,
             commands::open_link,
@@ -143,6 +147,8 @@ pub fn run() {
             if let Err(e) = window::create_tray(&handle) {
                 warn!("no tray icon: {e}");
             }
+            #[cfg(windows)]
+            system_lock::watch(&handle);
             // The window is created hidden, so starting in the tray never
             // makes it flash up.
             if !std::env::args().any(|arg| arg == window::HIDDEN_ARG) {

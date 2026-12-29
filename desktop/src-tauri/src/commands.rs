@@ -91,6 +91,7 @@ pub struct PeerStatus {
 #[serde(rename_all = "camelCase")]
 pub struct DeviceOptions {
     pub close_to_tray: bool,
+    pub lock_with_system: bool,
     pub start_with_system: bool,
     pub panic_key: PanicKey,
 }
@@ -536,6 +537,7 @@ pub fn set_notifications_enabled(app: AppHandle, enabled: bool) {
 pub fn get_device_options(app: AppHandle, state: State<'_, AppState>) -> DeviceOptions {
     DeviceOptions {
         close_to_tray: state.device_settings().close_to_tray,
+        lock_with_system: state.device_settings().lock_with_system,
         start_with_system: app.autolaunch().is_enabled().unwrap_or(false),
         panic_key: state.device_settings().panic_key,
     }
@@ -551,6 +553,11 @@ pub fn set_panic_key(app: AppHandle, state: State<'_, AppState>, key: PanicKey) 
 #[tauri::command]
 pub fn set_close_to_tray(app: AppHandle, enabled: bool) {
     update_settings(&app, |s| s.close_to_tray = enabled);
+}
+
+#[tauri::command]
+pub fn set_lock_with_system(app: AppHandle, enabled: bool) {
+    update_settings(&app, |s| s.lock_with_system = enabled);
 }
 
 #[tauri::command]

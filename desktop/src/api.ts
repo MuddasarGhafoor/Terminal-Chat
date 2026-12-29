@@ -86,6 +86,8 @@ export const api = {
 
   setCloseToTray: (enabled: boolean) => invoke<void>("set_close_to_tray", { enabled }),
 
+  setLockWithSystem: (enabled: boolean) => invoke<void>("set_lock_with_system", { enabled }),
+
   setStartWithSystem: (enabled: boolean) => invoke<void>("set_start_with_system", { enabled }),
 
   setPanicKey: (key: PanicKey) => invoke<void>("set_panic_key", { key }),

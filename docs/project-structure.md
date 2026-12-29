@@ -85,6 +85,7 @@ desktop/
         ├── settings.rs    #   settings of this device
         ├── notifications.rs#  content-free notifications
         ├── shortcut.rs    #   the panic key
+        ├── system_lock.rs #   locks the chat together with Windows
         ├── state.rs       #   in-memory app state (session, relay handle, presence, prefs)
         └── error.rs       #   error types
 ```

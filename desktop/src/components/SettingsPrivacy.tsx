@@ -14,6 +14,8 @@ interface SettingsPrivacyProps {
 
 const AUTO_LOCK_CHOICES = [1, 2, 5, 10, 15, 30, 60];
 const PANIC_KEYS: PanicKey[] = ["F6", "F7", "F8", "F9", "Pause"];
+/** Only Windows tells the app when it is locked. */
+const ON_WINDOWS = navigator.userAgent.includes("Windows");
 
 export function SettingsPrivacy(props: SettingsPrivacyProps) {
   const [options, setOptions] = useState<DeviceOptions | null>(null);
@@ -88,6 +90,18 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
           ))}
         </select>
       </label>
+
+      {ON_WINDOWS && (
+        <label className="setting">
+          <span>Lock the chat when Windows is locked</span>
+          <input
+            type="checkbox"
+            checked={options?.lockWithSystem ?? false}
+            disabled={!options}
+            onChange={(e) => void change(api.setLockWithSystem(e.target.checked))}
+          />
+        </label>
+      )}
 
       <label className="setting">
         <span>Keep running in the tray when the window is closed</span>

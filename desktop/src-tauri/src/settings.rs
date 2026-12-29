@@ -1,5 +1,5 @@
-//! Settings of this device: notifications, what closing the window does, and the
-//! panic key.
+//! Settings of this device: notifications, what closing the window does, and what
+//! locks the chat.
 //!
 //! They are plain (non-secret) values in a small file next to the databases, so
 //! they also apply before login. They are never synchronized.
@@ -28,12 +28,19 @@ pub struct DeviceSettings {
     pub notifications_enabled: bool,
     /// Closing the window keeps the app running in the tray.
     pub close_to_tray: bool,
+    /// Locking Windows locks the chat too.
+    pub lock_with_system: bool,
     pub panic_key: PanicKey,
 }
 
 impl Default for DeviceSettings {
     fn default() -> Self {
-        DeviceSettings { notifications_enabled: true, close_to_tray: true, panic_key: PanicKey::default() }
+        DeviceSettings {
+            notifications_enabled: true,
+            close_to_tray: true,
+            lock_with_system: true,
+            panic_key: PanicKey::default(),
+        }
     }
 }
 

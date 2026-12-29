@@ -10,8 +10,8 @@ use tracing::warn;
 use crate::state::AppState;
 use crate::ws_client;
 
-/// Tells the UI to lock the chat (the window was closed to the tray, or the panic
-/// key was pressed).
+/// Tells the UI to lock the chat (the window was closed to the tray, the panic key
+/// was pressed, or Windows was locked).
 pub const LOCK_EVENT: &str = "tc:lock";
 
 /// Given by the startup entry: begin in the tray, without a window.
