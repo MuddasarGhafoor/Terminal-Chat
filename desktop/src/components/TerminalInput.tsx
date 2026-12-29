@@ -3,13 +3,14 @@
 // as /search and /settings (see shared/console.ts).
 
 import { useEffect, useRef, useState } from "react";
-import { inputPrompt, linePrefix, waitingText } from "@shared/console";
+import { waitingText } from "@shared/console";
 import { messagePreview } from "@shared/files";
 import { highlightTyped, typedLanguage } from "@shared/highlight";
 import { useCommands, type OuterCommand } from "../hooks/useCommands";
 import { CODE_KEYS, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
 import type { Look } from "../types";
 import { EmojiDialog } from "./EmojiDialog";
+import { LineStart } from "./LineStart";
 import { PromptLine } from "./PromptLine";
 
 interface TerminalInputProps extends ComposerProps {
@@ -52,11 +53,6 @@ export function TerminalInput(props: TerminalInputProps) {
     }
   };
 
-  // It ends where the names of the messages end.
-  const prompt = inputPrompt(look.lineStyle, userName)
-    .trimEnd()
-    .padStart(linePrefix(look.lineStyle, userName, 0, look.clock, !look.hidden.includes("time")).trimEnd().length);
-
   return (
     <div className={`line-input ${hasCode ? "is-code" : ""}`}>
       {waiting > 0 && (
@@ -92,7 +88,7 @@ export function TerminalInput(props: TerminalInputProps) {
         </div>
       )}
       <PromptLine
-        prompt={`${prompt} `}
+        prompt={<LineStart name={userName} clock={look.clock} hidden={look.hidden} />}
         value={text}
         onChange={type}
         tokens={hasCode ? highlightTyped(text) : undefined}

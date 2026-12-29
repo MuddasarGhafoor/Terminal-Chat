@@ -23,7 +23,6 @@ export interface LoginResult {
   theme: string | null;
   accent: string | null;
   textSize: string | null;
-  lineStyle: string | null;
   clock: string | null;
   tickStyle: string | null;
   hidden: string | null;

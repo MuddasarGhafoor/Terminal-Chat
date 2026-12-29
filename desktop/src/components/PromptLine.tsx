@@ -3,11 +3,12 @@
 // text, so selecting, pasting and clicking into it work as usual.
 
 import { useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import type { CodeToken } from "@shared/highlight";
 import { CodeText } from "./CodeText";
 
 interface PromptLineProps {
-  prompt: string;
+  prompt: React.ReactNode;
   value: string;
   onChange: (value: string) => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => void;
@@ -16,7 +17,7 @@ interface PromptLineProps {
   maxLength: number;
   /** The text in colours. */
   tokens?: readonly CodeToken[];
-  /** A password: shown as stars. */
+  /** A password: shown as stars, until the eye is clicked. */
   secret?: boolean;
   disabled?: boolean;
 }
@@ -34,7 +35,8 @@ export function PromptLine({
   disabled = false,
 }: PromptLineProps) {
   const [caret, setCaret] = useState(value.length);
-  const shown = secret ? "*".repeat(value.length) : value;
+  const [reveal, setReveal] = useState(false);
+  const shown = secret && !reveal ? "*".repeat(value.length) : value;
   const at = Math.min(caret, shown.length);
   // The whole character under the cursor, also when it is an emoji.
   const under = shown.codePointAt(at);
@@ -71,8 +73,21 @@ export function PromptLine({
           {!disabled && <span className="prompt-line__cursor">{char || " "}</span>}
           <CodeText tokens={colored} from={at + char.length} />
         </div>
-        {secret ? <input type="password" {...field} /> : <textarea rows={1} {...field} />}
+        {secret ? <input type={reveal ? "text" : "password"} {...field} /> : <textarea rows={1} {...field} />}
       </div>
+      {secret && value && (
+        <button
+          type="button"
+          className="prompt-line__eye"
+          title={reveal ? "Hide the password" : "Show the password"}
+          aria-label={reveal ? "Hide the password" : "Show the password"}
+          // The line keeps the focus.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setReveal(!reveal)}
+        >
+          {reveal ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+      )}
     </div>
   );
 }

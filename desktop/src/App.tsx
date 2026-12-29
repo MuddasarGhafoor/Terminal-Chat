@@ -118,7 +118,6 @@ export function App() {
       theme: next.theme,
       accent: next.accent,
       text_size: next.textSize,
-      line_style: next.lineStyle,
       clock: next.clock,
       tick_style: next.tickStyle,
       hidden: next.hidden.join(","),

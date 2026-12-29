@@ -10,12 +10,14 @@ import { ReactionRow } from "./ReactionRow";
 export interface MenuPosition {
   x: number;
   y: number;
+  /** Without room below `y`, end here instead, so a button is not covered. */
+  above?: number;
 }
 
 interface MessageMenuProps {
   message: Message;
-  /** Where the mouse is; null puts it in the middle of the window. */
-  at: MenuPosition | null;
+  /** Where the mouse is, or the button. */
+  at: MenuPosition;
   /** Show only the reactions. */
   reactionsOnly: boolean;
   onClose: () => void;
@@ -35,9 +37,9 @@ interface MessageMenuProps {
 const MARGIN = 8;
 
 /** Begin exactly at the mouse. Without room there, end at it instead. */
-function beside(at: number, size: number, room: number): number {
+function beside(at: number, size: number, room: number, end = at): number {
   if (at + size + MARGIN <= room) return at;
-  if (at - size >= MARGIN) return at - size;
+  if (end - size >= MARGIN) return end - size;
   return Math.max(MARGIN, room - size - MARGIN);
 }
 
@@ -53,9 +55,9 @@ export function MessageMenu(props: MessageMenuProps) {
     const el = ref.current;
     if (!el) return;
     const { innerWidth, innerHeight } = window;
-    const left = at ? beside(at.x, el.offsetWidth, innerWidth) : (innerWidth - el.offsetWidth) / 2;
-    const top = at ? beside(at.y, el.offsetHeight, innerHeight) : (innerHeight - el.offsetHeight) / 2;
-    setPosition({ left, top, transformOrigin: at ? `${at.x - left}px ${at.y - top}px` : "center" });
+    const left = beside(at.x, el.offsetWidth, innerWidth);
+    const top = beside(at.y, el.offsetHeight, innerHeight, at.above);
+    setPosition({ left, top, transformOrigin: `${at.x - left}px ${at.y - top}px` });
     el.querySelector("button")?.focus();
   }, [at]);
 

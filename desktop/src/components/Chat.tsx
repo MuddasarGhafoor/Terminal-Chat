@@ -37,7 +37,7 @@ import { DeleteChatDialog } from "./DeleteChatDialog";
 import { DeleteMessageDialog } from "./DeleteMessageDialog";
 import { EmojiDialog } from "./EmojiDialog";
 import { PinnedBar } from "./PinnedBar";
-import { SettingsDialog } from "./SettingsDialog";
+import { SettingsPage } from "./SettingsPage";
 import { FileDialog } from "./FileDialog";
 import type { FileAction } from "./FileMessage";
 import { LocationDialog } from "./LocationDialog";
@@ -72,7 +72,7 @@ interface ChatProps {
 }
 
 type Dialog =
-  | { kind: "settings" | "starred" | "deleteChat" | "location" }
+  | { kind: "starred" | "deleteChat" | "location" }
   | { kind: "deleteMessage" | "react" | "file"; message: Message }
   | { kind: "sendFiles"; files: File[] };
 
@@ -104,8 +104,10 @@ export function Chat({
   const [found, setFound] = useState<{ query: string; ids: string[]; at: string | null } | null>(null);
   // Goes up whenever stored messages change, so an open search runs again.
   const [revision, setRevision] = useState(0);
-  const [dialog, setDialog] = useState<Dialog | null>(openSettings ? { kind: "settings" } : null);
-  const [menu, setMenu] = useState<{ message: Message; at: MenuPosition | null; reactions: boolean } | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  /** The settings are open; a dialog can be on top of them. */
+  const [settings, setSettings] = useState(openSettings);
+  const [menu, setMenu] = useState<{ message: Message; at: MenuPosition; reactions: boolean } | null>(null);
   const [pinned, setPinned] = useState<Message[]>([]);
   // Goes up whenever the pinned messages may have changed.
   const [pinRevision, setPinRevision] = useState(0);
@@ -424,7 +426,7 @@ export function Chat({
   const handleReply = useCallback((message: Message) => setTarget({ kind: "reply", message }), []);
   const cancelTarget = useCallback(() => setTarget(null), []);
   const openMenu = useCallback(
-    (message: Message, at: MenuPosition | null, reactions = false) => setMenu({ message, at, reactions }),
+    (message: Message, at: MenuPosition, reactions = false) => setMenu({ message, at, reactions }),
     []
   );
   /** Run a command that changes a message, and show the result. */
@@ -461,6 +463,7 @@ export function Chat({
   );
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
+  const closeSettings = useCallback(() => setSettings(false), []);
   const openLink = useCallback((url: string) => void api.openLink(url).catch(fail), [fail]);
 
   const pickRef = useRef<HTMLInputElement>(null);
@@ -470,12 +473,12 @@ export function Chat({
   };
   // Files can also be dropped anywhere on the chat, or pasted.
   const [dropping, setDropping] = useState(false);
-  const canDrop = (e: React.DragEvent) => !dialog && e.dataTransfer.types.includes("Files");
+  const covered = settings || dialog !== null;
+  const canDrop = (e: React.DragEvent) => !covered && e.dataTransfer.types.includes("Files");
   const sendFilesRef = useRef(sendFiles);
   sendFilesRef.current = sendFiles;
-  const dialogOpen = dialog !== null;
   useEffect(() => {
-    if (dialogOpen) return;
+    if (covered) return;
     const onPaste = (e: ClipboardEvent) => {
       // Text copied from Word also comes with a picture of it.
       if (!e.clipboardData?.files.length || e.clipboardData.types.includes("text/plain")) return;
@@ -484,7 +487,7 @@ export function Chat({
     };
     document.addEventListener("paste", onPaste);
     return () => document.removeEventListener("paste", onPaste);
-  }, [dialogOpen]);
+  }, [covered]);
 
   const copy = (text: string) => {
     navigator.clipboard.writeText(text).catch(() => setError("The text could not be copied."));
@@ -558,8 +561,10 @@ export function Chat({
         changeNotifications(enabled);
         return `Notifications are ${enabled ? "on" : "off"}.`;
       }
-      case "starred":
       case "settings":
+        setSettings(true);
+        return null;
+      case "starred":
       case "location":
         setDialog({ kind: command.name });
         return null;
@@ -632,7 +637,7 @@ export function Chat({
         onToggleNotifications={() => changeNotifications(!notificationsEnabled)}
         onThemeChange={(theme) => onLookChange({ ...look, theme })}
         onStarred={() => setDialog({ kind: "starred" })}
-        onSettings={() => setDialog({ kind: "settings" })}
+        onSettings={() => setSettings(true)}
         onLock={onLock}
       />
 
@@ -653,7 +658,7 @@ export function Chat({
         fresh={fresh.current}
         userName={session.username}
         peerName={session.peerUsername}
-        lineStyle={terminal ? look.lineStyle : null}
+        terminal={terminal}
         clock={look.clock}
         tickStyle={look.tickStyle}
         hidden={look.hidden}
@@ -688,6 +693,24 @@ export function Chat({
           onStar={() => void apply(api.setStarred(menu.message.id, !menu.message.starred))}
           onDelete={() => setDialog({ kind: "deleteMessage", message: menu.message })}
           onFile={(action) => fileAction(menu.message, action)}
+        />
+      )}
+
+      {settings && (
+        <SettingsPage
+          look={look}
+          autoLock={autoLock}
+          onLookChange={onLookChange}
+          onAutoLockChange={onAutoLockChange}
+          onPanicKeyChange={onPanicKeyChange}
+          onDecoyChange={onDecoyChange}
+          notificationsEnabled={notificationsEnabled}
+          onNotificationsChange={changeNotifications}
+          onStarred={() => setDialog({ kind: "starred" })}
+          onDeleteChat={() => setDialog({ kind: "deleteChat" })}
+          onRestored={() => void loadNewest()}
+          covered={dialog !== null}
+          onClose={closeSettings}
         />
       )}
 
@@ -748,27 +771,10 @@ export function Chat({
           clock={look.clock}
           onShow={(id) => {
             closeDialog();
+            setSettings(false);
             jumpToMessage(id);
           }}
           onUnstar={(message) => apply(api.setStarred(message.id, false))}
-          onClose={closeDialog}
-        />
-      )}
-
-      {dialog?.kind === "settings" && (
-        <SettingsDialog
-          look={look}
-          userName={session.username}
-          autoLock={autoLock}
-          onLookChange={onLookChange}
-          onAutoLockChange={onAutoLockChange}
-          onPanicKeyChange={onPanicKeyChange}
-          onDecoyChange={onDecoyChange}
-          notificationsEnabled={notificationsEnabled}
-          onNotificationsChange={changeNotifications}
-          onStarred={() => setDialog({ kind: "starred" })}
-          onDeleteChat={() => setDialog({ kind: "deleteChat" })}
-          onRestored={() => void loadNewest()}
           onClose={closeDialog}
         />
       )}
@@ -779,6 +785,7 @@ export function Chat({
           onDeleted={() => {
             setTarget(null);
             closeDialog();
+            setSettings(false);
             void loadNewest();
           }}
         />

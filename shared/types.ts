@@ -26,7 +26,7 @@ export const ACCENTS: readonly Accent[] = ["green", "blue", "teal", "purple", "p
 export const TEXT_SIZES = { small: 0.9, normal: 1, large: 1.15, huge: 1.35 } as const;
 export type TextSize = keyof typeof TEXT_SIZES;
 
-/** What a line of the terminal view starts with, see linePrefix. */
+/** What a line of the terminal view starts with, see linePrefix. On the phone only. */
 export type LineStyle = "path" | "short";
 export const LINE_STYLES: readonly LineStyle[] = ["path", "short"];
 

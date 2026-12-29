@@ -6,9 +6,9 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { parseMessageContent } from "@shared/messageText";
-import { linePrefix } from "@shared/console";
-import type { Clock, LineStyle, Message, Part, TickStyle } from "../types";
+import type { Clock, Message, Part, TickStyle } from "../types";
 import { formatDateSeparator, isDifferentDay } from "../lib/format";
+import { lineStartWidth } from "./LineStart";
 import { MessageBubble, type BubbleActions } from "./MessageBubble";
 
 /** Messages that came in while nobody was looking. */
@@ -34,8 +34,8 @@ interface MessageListProps extends BubbleActions {
   fresh: ReadonlySet<string>;
   userName: string;
   peerName: string;
-  /** The terminal view, and how its lines start; null shows bubbles. */
-  lineStyle: LineStyle | null;
+  /** Lines of the terminal view instead of bubbles. */
+  terminal: boolean;
   clock: Clock;
   tickStyle: TickStyle;
   /** What is left out beside the messages. */
@@ -68,7 +68,7 @@ export function MessageList({
   fresh,
   userName,
   peerName,
-  lineStyle,
+  terminal,
   clock,
   tickStyle,
   hidden,
@@ -160,11 +160,17 @@ export function MessageList({
     if (!el) return;
     const observer = new ResizeObserver(() => {
       if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+      else setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < END_DISTANCE);
     });
     observer.observe(el);
     if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => observer.disconnect();
   }, []);
+
+  // The rest of a long message opens below what was read so far, and the view stays there.
+  const onClickCapture = (e: React.MouseEvent) => {
+    if ((e.target as Element).closest(".rest-button")) stickToBottom.current = false;
+  };
 
   useEffect(() => {
     if (!flashId) return;
@@ -180,24 +186,16 @@ export function MessageList({
 
   /** The names of both people take as much room as the longer one. */
   const nameWidth =
-    lineStyle &&
-    Math.max(
-      ...[userName, peerName].map(
-        (name) => linePrefix(lineStyle, name, 0, clock, !hidden.includes("time")).trimEnd().length
-      )
-    );
+    terminal && Math.max(...[userName, peerName].map((name) => lineStartWidth(name, clock, hidden)));
 
   return (
     <div className="messages-area">
-      <div className="messages" ref={scrollRef} onScroll={onScroll}>
+      <div className="messages" ref={scrollRef} onScroll={onScroll} onClickCapture={onClickCapture}>
         <div
           className="messages__inner"
           style={
             nameWidth
-              ? ({
-                  "--name-width": `${nameWidth + 1}ch`,
-                  "--time-width": clock === "12" ? "8ch" : "5ch",
-                } as React.CSSProperties)
+              ? ({ "--name-width": `${nameWidth + 1}ch` } as React.CSSProperties)
               : undefined
           }
         >
@@ -226,7 +224,7 @@ export function MessageList({
                   searchQuery={searchQuery}
                   userName={userName}
                   peerName={peerName}
-                  lineStyle={lineStyle}
+                  terminal={terminal}
                   clock={clock}
                   tickStyle={tickStyle}
                   hidden={hidden}

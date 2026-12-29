@@ -196,22 +196,12 @@ export function completeChat(line: string): string {
   return completeFrom(CHAT_HELP.map(([use]) => use.split(" ")[0]), line);
 }
 
-/** What a message starts with in the terminal view. All of one name are equally long. */
-export function linePrefix(
-  style: LineStyle,
-  name: string,
-  timestamp: number,
-  clock: Clock = "24",
-  withTime = true
-): string {
-  if (style === "path") return `Users\\${name}\\`;
-  if (!withTime) return `${name}> `;
-  const d = new Date(timestamp);
-  const [hours, half] =
-    clock === "24" ? [d.getHours(), ""] : [d.getHours() % 12 || 12, d.getHours() < 12 ? " AM" : " PM"];
-  return `${two(hours)}:${two(d.getMinutes())}${half} ${name}> `;
+/** What a message starts with in the terminal view of the phone; the desktop has
+    LineStart.tsx. All of one name are equally long. */
+export function linePrefix(style: LineStyle, name: string, timestamp: number): string {
+  return style === "path" ? `Users\\${name}\\` : `${clockTime(timestamp, "24")} ${name}> `;
 }
 
-/** What the line that is being typed starts with. */
+/** What the line that is being typed starts with, on the phone. */
 export const inputPrompt = (style: LineStyle, name: string) =>
   style === "short" ? `${name}> ` : `Users\\${name}\\`;

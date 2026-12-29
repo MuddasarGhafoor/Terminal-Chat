@@ -38,6 +38,7 @@
   --fg-dim: #9aa7b4;
   --fg-faint: #8b98a5;
   --border: #212b36;
+  --line: #3a4856;
   --bubble-in: #1f2c34;
   --bubble-in-fg: #e6edf3;
   --bubble-out-fg: #eef4f1;
@@ -69,6 +70,7 @@
   --fg-dim: #54656f;
   --fg-faint: #667781;
   --border: #d1d7db;
+  --line: #a9b5bc;
   --bubble-in: #ffffff;
   --bubble-in-fg: #111b21;
   --bubble-out-fg: #111b21;
@@ -99,6 +101,7 @@
   --fg-dim: #8b949e;
   --fg-faint: var(--term-muted);
   --border: #1d2733;
+  --line: #3a4856;
   --bubble-in: transparent;
   --bubble-in-fg: var(--term-fg);
   --bubble-out-fg: var(--term-fg);
@@ -330,6 +333,27 @@ kbd {
   color: transparent;
   caret-color: transparent;
   user-select: text;
+}
+/* The eye of the browser would change this field, which nobody sees. */
+.prompt-line__field::-ms-reveal {
+  display: none;
+}
+.prompt-line__eye {
+  align-self: flex-start;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: 1.5em;
+  margin-left: 10px;
+  padding: 0 4px;
+  background: none;
+  border: none;
+  color: var(--term-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.prompt-line__eye:hover {
+  color: var(--term-fg);
 }
 .prompt-line__field::selection {
   background: rgba(88, 166, 255, 0.35);
@@ -721,7 +745,8 @@ kbd {
   opacity: 0;
   transition: opacity 0.12s ease;
 }
-.bubble-row:hover .bubble__actions,
+.bubble-row:hover > .bubble__actions,
+.bubble:hover .bubble__actions,
 .bubble__actions:focus-within {
   opacity: 1;
 }
@@ -782,8 +807,10 @@ kbd {
   padding: 1px 4px;
 }
 /* A block of code: a bar with the language and the copy button, then the code as
-   it was typed. Long lines are scrolled, not wrapped. */
+   it was typed. It is as wide as the code; longer lines are scrolled, not wrapped. */
 .code {
+  width: fit-content;
+  max-width: 100%;
   margin: 4px 0;
   border-radius: 6px;
   overflow: hidden;
@@ -819,7 +846,69 @@ kbd {
   overflow-wrap: normal;
   white-space: pre;
   tab-size: 4;
-  scrollbar-width: thin;
+  /* The one of the list would be used instead of the scrollbar below. */
+  scrollbar-color: auto;
+}
+.code__text code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  font: inherit;
+}
+.code__text code.is-cut {
+  max-height: calc(var(--shown-lines) * 1lh);
+  overflow-y: clip;
+}
+.code__text::-webkit-scrollbar {
+  height: 12px;
+}
+.code__text::-webkit-scrollbar-track {
+  background: rgba(127, 127, 127, 0.12);
+}
+.code__text::-webkit-scrollbar-thumb {
+  background: rgba(140, 150, 160, 0.55);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 6px;
+}
+.code__text::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+  background-clip: padding-box;
+}
+/* A long text is cut off after some lines, see LongText.tsx. */
+.long-text[data-long] {
+  display: block;
+}
+.long-text[data-long]:not(.is-open) {
+  max-height: calc(var(--shown-lines) * 1lh);
+  overflow: clip;
+}
+.rest-button {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--tick-read);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+.bubble--out .rest-button {
+  color: var(--link-out);
+}
+.long-text:not([data-long]) + .rest-button {
+  display: none;
+}
+.rest-button:hover,
+.rest-button:focus-visible {
+  text-decoration: underline;
+  outline: none;
+}
+.code .rest-button {
+  display: block;
+  width: 100%;
+  padding: 4px 10px;
+  border-top: 1px solid rgba(127, 127, 127, 0.25);
+  text-align: left;
 }
 .code-keyword {
   color: var(--code-keyword);
@@ -1469,7 +1558,7 @@ kbd {
 .modal {
   width: min(440px, 90vw);
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: var(--shadow);
   padding: 22px;
@@ -1493,7 +1582,6 @@ audio.media {
   width: 100%;
 }
 .modal__title--name {
-  margin-bottom: 4px;
   overflow-wrap: anywhere;
   user-select: text;
 }
@@ -1529,8 +1617,11 @@ audio.media {
 .send-files__size.is-error {
   color: var(--danger);
 }
+/* Title, content and buttons have a line between them, from edge to edge. */
 .modal__title {
-  margin: 0 0 12px;
+  margin: 0 -22px 16px;
+  padding: 0 22px 14px;
+  border-bottom: 1px solid var(--line);
   font-size: 18px;
   font-weight: 700;
 }
@@ -1543,7 +1634,7 @@ audio.media {
 .modal__input {
   width: 100%;
   background: var(--bg-panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
   color: var(--fg);
   font-size: 14px;
@@ -1563,7 +1654,9 @@ audio.media {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  margin-top: 18px;
+  margin: 18px -22px 0;
+  padding: 16px 22px 0;
+  border-top: 1px solid var(--line);
 }
 .btn {
   border: 1px solid transparent;
@@ -1577,8 +1670,8 @@ audio.media {
 }
 .btn--ghost {
   background: transparent;
-  border-color: var(--border);
-  color: var(--fg-dim);
+  border-color: var(--line);
+  color: var(--fg);
 }
 .btn--primary {
   background: var(--accent);
@@ -1622,8 +1715,14 @@ audio.media {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 8px 0;
+  padding: 14px 18px;
   font-size: 13.5px;
+}
+.setting + .setting {
+  border-top: 1px solid var(--line);
+}
+.setting > span:first-child {
+  font-weight: 600;
 }
 .setting input {
   flex-shrink: 0;
@@ -1635,7 +1734,7 @@ audio.media {
 .setting__select {
   background: var(--bg-panel);
   color: var(--fg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 7px;
   padding: 6px 8px;
   font: inherit;
@@ -1644,38 +1743,65 @@ audio.media {
 .setting--stacked {
   flex-direction: column;
   align-items: stretch;
-  gap: 9px;
-  padding: 0 0 18px;
+  gap: 11px;
 }
 .setting__hint {
   display: block;
   margin-top: 2px;
   color: var(--fg-dim);
   font-size: 12.5px;
+  font-weight: 400;
 }
 
-/* Settings: sections on the left, one page of them on the right */
-.settings__body {
-  display: flex;
-  gap: 20px;
-}
-.settings__nav {
+/* The settings cover the whole window: a bar on top, the sections on the left, and
+   one page of them on the right, with a box around what belongs together. */
+.settings {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
   display: flex;
   flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  outline: none;
+  animation: fade 0.14s ease-out;
+}
+.settings__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 24px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--line);
+}
+.settings__head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.settings__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.settings__nav {
   flex-shrink: 0;
-  gap: 2px;
-  width: 140px;
+  width: 200px;
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--line);
 }
 .settings__tab {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 9px 10px;
+  gap: 11px;
+  width: 100%;
+  padding: 15px 20px;
   background: none;
   border: none;
-  border-radius: 8px;
+  border-bottom: 1px solid var(--line);
   color: var(--fg-dim);
-  font-size: 13.5px;
+  font-size: 14px;
   text-align: left;
   cursor: pointer;
 }
@@ -1683,7 +1809,8 @@ audio.media {
   color: var(--fg);
 }
 .settings__tab.is-active {
-  background: var(--bg-panel);
+  background: var(--bg-elevated);
+  box-shadow: inset 4px 0 0 var(--accent);
   color: var(--fg);
   font-weight: 600;
 }
@@ -1693,18 +1820,40 @@ audio.media {
 .settings__page {
   flex: 1;
   min-width: 0;
-  /* Every page has the same size, and the same room for a scrollbar. */
-  height: min(450px, 60vh);
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: 2px 4px 2px 2px; /* room for the outline of a chosen item */
+  padding: 24px 20px 4px 28px;
   scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+  scrollbar-color: var(--line) transparent;
+}
+/* A large window has two columns of boxes. */
+.settings__groups {
+  columns: 2 540px;
+  column-gap: 24px;
+}
+.settings-group {
+  break-inside: avoid;
+  margin-bottom: 24px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.settings-group__title {
+  margin: 0;
+  padding: 10px 18px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--line);
+  border-radius: 9px 9px 0 0;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
 }
 .settings__form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  max-width: 560px;
+  padding: 16px 18px;
 }
 .settings__form .modal__body,
 .settings__form .modal__error {
@@ -1712,6 +1861,20 @@ audio.media {
 }
 .settings__form .modal__row {
   margin-top: 4px;
+}
+.settings__note {
+  margin-bottom: 24px;
+  padding: 12px 18px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.settings__note.is-error {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .choices {
@@ -1728,7 +1891,7 @@ audio.media {
   gap: 7px;
   padding: 8px;
   background: none;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
   color: var(--fg-dim);
   font-size: 12.5px;
@@ -1831,7 +1994,7 @@ audio.media {
   display: flex;
   align-items: center;
   gap: 6px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 .starred__item:last-child {
   border-bottom: none;
@@ -1981,24 +2144,28 @@ audio.media {
 :root[data-theme="terminal"] .line-input {
   cursor: text;
 }
-/* A line: the name, the text, and beside its last line the marks, reactions, time
-   and ticks. Name, time and ticks have a fixed width, so they form columns. */
+/* A line: time, dot and name, the text, the buttons beside its last line, and the
+   marks. All but the text have a fixed width, so they form columns. */
 :root[data-theme="terminal"] .bubble-row {
-  display: block;
-  margin: 0;
-}
-:root[data-theme="terminal"] .bubble {
   --line-height: calc(20px * var(--text-scale));
   display: flex;
+  align-items: stretch;
+  margin: 0;
+  font-size: calc(13.5px * var(--text-scale));
+}
+:root[data-theme="terminal"] .bubble {
+  display: flex;
+  flex: 1;
+  min-width: 0;
   max-width: none;
   padding: 0;
   background: none;
   border-radius: 0;
   box-shadow: none;
-  font-size: calc(13.5px * var(--text-scale));
+  font-size: inherit;
   line-height: var(--line-height);
 }
-:root[data-theme="terminal"] .bubble-row:hover .bubble {
+:root[data-theme="terminal"] .bubble:hover {
   background: #131820;
 }
 .bubble__line {
@@ -2017,43 +2184,108 @@ audio.media {
 .bubble--out .bubble__author {
   color: var(--accent);
 }
+.line-start {
+  color: var(--fg-faint);
+}
+.line-start .tick-dot {
+  width: 1ch;
+  height: 1ch;
+  vertical-align: 0;
+}
+/* Grey, yellow and blue, easy to tell apart when they are this small. */
+:root[data-theme="terminal"] .tick-dot.is-delivered {
+  color: #f2c53d;
+}
+:root[data-theme="terminal"] .tick-dot.is-read {
+  color: #4f9dff;
+}
 :root[data-theme="terminal"] .bubble__text {
   display: inline;
 }
-.bubble__side {
-  position: relative;
+/* Edited, pinned, starred: beside each other, beginning at the edge. The column is as
+   wide as all three, so it is the same for every line. */
+.bubble__marks {
+  display: flex;
   flex-shrink: 0;
   align-self: flex-end;
-  height: var(--line-height);
-  /* Wide enough for the buttons, which take the place of everything else here. */
-  min-width: 27ch;
-  margin-left: 4ch;
-  font-size: 0.86em;
-  color: var(--fg-faint);
-  white-space: nowrap;
-  user-select: none;
-}
-.bubble__info {
-  display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.6ch;
+  width: 4.8em;
+  height: var(--line-height);
+  margin-left: 2.5ch;
+  color: var(--fg-dim);
+  font-size: 0.93em;
 }
-.bubble__info .bubble__time {
-  width: var(--time-width);
-  text-align: right;
+.bubble__marks span {
+  display: flex;
+  justify-content: center;
+  width: 1.6em;
 }
-.bubble__ticks {
-  width: 3ch;
+.bubble__reacted {
+  height: var(--line-height);
+  font-size: 0.86em;
+  user-select: none;
 }
-.bubble-row:hover .bubble__info,
-.bubble__side:focus-within .bubble__info {
-  visibility: hidden;
+/* The buttons and marks stay beside the text. */
+.bubble-row:has(.bubble__reacted) :is(.bubble__line + .bubble__actions, .bubble__marks) {
+  margin-bottom: var(--line-height);
 }
-:root[data-theme="terminal"] .bubble__actions {
+.reacted {
+  position: relative;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--fg-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.reacted[aria-disabled="true"] {
+  cursor: default;
+}
+.reacted:hover,
+.reacted:focus-visible {
+  background: var(--fg);
+  color: var(--bg);
+  outline: none;
+}
+.reacted__list {
   position: absolute;
-  inset: 0;
-  justify-content: space-between;
+  z-index: 2;
+  top: 50%;
+  left: calc(100% + 1ch);
+  display: none;
+  align-items: center;
+  gap: 2ch;
+  padding: 3px 1ch;
+  background: #1d2631;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  white-space: nowrap;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.reacted__list i {
+  font-size: 1.3em;
+  font-style: normal;
+}
+.reacted__hint {
+  color: var(--fg-dim);
+}
+.reacted:hover .reacted__list,
+.reacted:focus-visible .reacted__list {
+  display: flex;
+}
+/* Exactly wide enough for the three buttons, which show up here. */
+:root[data-theme="terminal"] .bubble__actions {
+  align-self: flex-end;
+  justify-content: flex-end;
+  gap: 4px;
+  width: calc(20ch + 8px);
+  height: var(--line-height);
+  margin-left: 2ch;
+  font-size: 0.86em;
+  white-space: nowrap;
+  user-select: none;
 }
 :root[data-theme="terminal"] .bubble__action {
   width: auto;
@@ -2098,20 +2330,24 @@ audio.media {
 :root[data-theme="terminal"] .code {
   margin: 1px 0 4px;
 }
-:root[data-theme="terminal"] .reactions {
-  position: static;
+:root[data-theme="terminal"] .code__text::-webkit-scrollbar-thumb {
+  border-radius: 0;
 }
-:root[data-theme="terminal"] .reactions__chip {
-  padding: 0 4px;
-  background: none;
-  border: none;
-  font: inherit;
-  line-height: calc(var(--line-height) - 2px);
+:root[data-theme="terminal"] .rest-button {
+  color: var(--fg-dim);
 }
-:root[data-theme="terminal"] .reactions__chip.is-mine {
-  background: color-mix(in srgb, var(--accent) 26%, transparent);
+:root[data-theme="terminal"] .rest-button::before {
+  content: "[";
 }
-:root[data-theme="terminal"] .reactions__chip,
+:root[data-theme="terminal"] .rest-button::after {
+  content: "]";
+}
+:root[data-theme="terminal"] .rest-button:hover,
+:root[data-theme="terminal"] .rest-button:focus-visible {
+  background: var(--fg);
+  color: var(--bg);
+  text-decoration: none;
+}
 :root[data-theme="terminal"] .modal,
 :root[data-theme="terminal"] .menu,
 :root[data-theme="terminal"] .btn,
@@ -2119,7 +2355,9 @@ audio.media {
 :root[data-theme="terminal"] .setting__select,
 :root[data-theme="terminal"] .size-choice,
 :root[data-theme="terminal"] .theme-choice,
-:root[data-theme="terminal"] .settings__tab,
+:root[data-theme="terminal"] .settings-group,
+:root[data-theme="terminal"] .settings-group__title,
+:root[data-theme="terminal"] .settings__note,
 :root[data-theme="terminal"] .jump {
   border-radius: 0;
   box-shadow: none;
@@ -2212,18 +2450,6 @@ audio.media {
 }
 .line-input__target button:hover {
   color: var(--fg);
-}
-
-.choices--lines {
-  flex-direction: column;
-  align-items: stretch;
-}
-.choices--lines .size-choice {
-  display: block;
-  width: auto;
-  text-align: left;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
 }
 
 /* ==========================================================================

@@ -19,14 +19,21 @@ const LABELS = {
   [STATUS.READ]: "Read (in chat)",
 } as const;
 
-export function MessageTicks({ status, tickStyle }: { status: MessageStatus; tickStyle: TickStyle }) {
+interface MessageTicksProps {
+  status: MessageStatus;
+  tickStyle: TickStyle;
+  /** What it means, when it is not about an outgoing message. */
+  label?: string;
+}
+
+export function MessageTicks({ status, tickStyle, label = LABELS[status] }: MessageTicksProps) {
   const dots = tickStyle === "dots";
   return (
     <span
       className={`${dots ? "tick-dot" : "ticks"} is-${NAMES[status]}`}
       role={dots ? "img" : undefined}
-      aria-label={dots ? LABELS[status] : undefined}
-      title={LABELS[status]}
+      aria-label={dots ? label : undefined}
+      title={label}
     >
       {!dots && (status === STATUS.PENDING ? "🕔" : "✓".repeat(status))}
     </span>

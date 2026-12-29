@@ -6,6 +6,7 @@ import { clockTime } from "@shared/console";
 import { api, errorText } from "../api";
 import { formatDateSeparator } from "../lib/format";
 import type { Clock, DeviceOptions } from "../types";
+import { SettingsGroup } from "./SettingsGroup";
 
 interface SettingsBackupProps {
   clock: Clock;
@@ -70,13 +71,13 @@ export function SettingsBackup({ clock, onRestored, onBusy }: SettingsBackupProp
     }
   };
 
-  return (
-    <form className="settings__form" onSubmit={run}>
-      <input ref={fileRef} type="file" accept=".json" hidden onChange={(e) => void pickFile(e)} />
-      {backup ? (
-        <>
+  if (backup) {
+    const saving = backup.kind === "save";
+    return (
+      <SettingsGroup title={saving ? "Save a backup" : "Restore a backup"}>
+        <form className="settings__form" onSubmit={run}>
           <p className="modal__body">
-            {backup.kind === "save"
+            {saving
               ? "Enter your password. The same password opens the backup."
               : `Enter the password that was used to save ${backup.name}. Messages you already have stay as they are.`}
           </p>
@@ -90,38 +91,44 @@ export function SettingsBackup({ clock, onRestored, onBusy }: SettingsBackupProp
             onChange={(e) => setPassword(e.target.value)}
             disabled={busy}
           />
+          {error && <div className="modal__error">{error}</div>}
           <div className="modal__row">
             <button type="button" className="btn btn--ghost" onClick={() => start(null)} disabled={busy}>
               Cancel
             </button>
             <button type="submit" className="btn btn--primary" disabled={busy || !password}>
-              {busy ? "Working…" : backup.kind === "save" ? "Save" : "Restore"}
+              {busy ? "Working…" : saving ? "Save" : "Restore"}
             </button>
           </div>
-        </>
-      ) : (
-        <>
+        </form>
+      </SettingsGroup>
+    );
+  }
+
+  return (
+    <>
+      <input ref={fileRef} type="file" accept=".json" hidden onChange={(e) => void pickFile(e)} />
+      {result && (
+        <div className="settings__note">
+          {result.text}{" "}
+          {result.file && (
+            <button type="button" className="modal__link" onClick={() => api.showFile("saved").catch(fail)}>
+              Show in folder
+            </button>
+          )}
+        </div>
+      )}
+      {error && <div className="settings__note is-error">{error}</div>}
+      <div className="settings__groups">
+        <SettingsGroup title="By itself">
           <label className="setting">
             <span>
               Back up every night at 12, and when the app closes
               <span className="setting__hint">
                 The last 7 days are kept on this computer.{" "}
                 {options?.lastBackup
-                  ? `Newest: ${formatDateSeparator(options.lastBackup)}, ${clockTime(options.lastBackup, clock)}. `
+                  ? `Newest: ${formatDateSeparator(options.lastBackup)}, ${clockTime(options.lastBackup, clock)}.`
                   : "There is none yet."}
-                {options?.lastBackup && (
-                  <button
-                    type="button"
-                    className="modal__link"
-                    onClick={(e) => {
-                      // Not the switch around it.
-                      e.preventDefault();
-                      api.showFile("backup").catch(fail);
-                    }}
-                  >
-                    Show in folder
-                  </button>
-                )}
               </span>
             </span>
             <input
@@ -131,36 +138,38 @@ export function SettingsBackup({ clock, onRestored, onBusy }: SettingsBackupProp
               onChange={(e) => void api.setAutoBackup(e.target.checked).then(loadOptions, fail)}
             />
           </label>
-          <p className="modal__body">
-            A backup is one encrypted file with the whole chat, but without the files you sent or received. It opens
-            only with the password you have when you save it.
-          </p>
-          <div className="modal__row">
+          {options?.lastBackup && (
+            <div className="setting">
+              <span>Where they are</span>
+              <button type="button" className="btn btn--ghost" onClick={() => api.showFile("backup").catch(fail)}>
+                Show in folder
+              </button>
+            </div>
+          )}
+        </SettingsGroup>
+        <SettingsGroup title="By hand">
+          <div className="setting">
+            <span>
+              Save the whole chat to one encrypted file
+              <span className="setting__hint">
+                Without the files you sent or received. It opens only with the password you have when you save it.
+              </span>
+            </span>
             <button type="button" className="btn btn--ghost" onClick={() => start({ kind: "save" })}>
               Save a backup
             </button>
+          </div>
+          <div className="setting">
+            <span>
+              Read a saved file back
+              <span className="setting__hint">Messages you already have stay as they are.</span>
+            </span>
             <button type="button" className="btn btn--ghost" onClick={() => fileRef.current?.click()}>
               Restore a backup
             </button>
           </div>
-        </>
-      )}
-
-      {result && (
-        <div className="modal__result">
-          {result.text}{" "}
-          {result.file && (
-            <button
-              type="button"
-              className="modal__link"
-              onClick={() => api.showFile("saved").catch(fail)}
-            >
-              Show in folder
-            </button>
-          )}
-        </div>
-      )}
-      {error && <div className="modal__error">{error}</div>}
-    </form>
+        </SettingsGroup>
+      </div>
+    </>
   );
 }
