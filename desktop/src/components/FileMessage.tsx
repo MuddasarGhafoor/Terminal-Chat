@@ -1,78 +1,26 @@
 // The file of a message. The terminal view shows a line of text that opens the file
 // when it is clicked; the other views show pictures and videos right in the chat.
 
-import { useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
 import { ArrowDownToLine, File, FileText, Image as ImageIcon, MapPin, Music, Play, Video, type LucideIcon } from "lucide-react";
-import { ASK_ABOVE_BYTES, fileEnding, fileKind, progressText, sizeText, type FileKind } from "@shared/files";
+import { fileEnding, fileKind, liveText, sizeText, type FileKind } from "@shared/files";
+import { actionLabel, fileStatus, type FileAction, type FileStatus } from "@shared/fileStatus";
 import type { FileInfo } from "@shared/messageText";
-import { useActivity, useMoving, usePeerState, type Activity, type PeerState } from "../lib/transfers";
-import { FILE_STATE, type Message } from "../types";
-
-/** What a person can do with a file. "show" opens the dialog with the preview. */
-export type FileAction = "show" | "open" | "save" | "go" | "pause" | "cancel";
+import { useActivity, useMoving, usePeerState } from "../lib/transfers";
+import { fileUrl } from "../lib/fileUrl";
+import type { Clock, Message } from "../types";
+import { VoiceMessage } from "./VoiceMessage";
 
 const ICONS: Record<FileKind, LucideIcon> = { picture: ImageIcon, video: Video, audio: Music, file: File };
 
-/** Where the window gets the contents of a file from (see files.rs). */
-export const fileUrl = (id: string) => convertFileSrc(id, "tcfile");
-
-/** The words for the actions, which are also buttons in the terminal view. */
-export const actionLabel = (action: FileAction, { direction }: Message) =>
-  ({
-    show: "Show",
-    open: "Open",
-    save: "Save as",
-    go: direction === "in" ? "Download" : "Resume",
-    pause: "Pause",
-    cancel: "Cancel",
-  })[action];
-
-interface Status {
-  /** What happens with the file at the moment; null when it is where it should be. */
-  text: string | null;
-  actions: FileAction[];
-  /** How much has moved, from 0 to 1. */
-  part: number | null;
-}
-
-function describe(
-  message: Message,
-  file: FileInfo,
-  activity: Activity | undefined,
-  peerState: PeerState,
-  /** Another file is on its way. */
-  moving: boolean,
-  peer: string
-): Status {
-  const { fileHere, fileState } = message;
-  const out = message.direction === "out";
-  const say = (text: string | null, actions: FileAction[] = [], part: number | null = null) => ({ text, actions, part });
-  if (out ? fileHere && fileState === FILE_STATE.ARRIVED : fileHere) return say(null);
-  if (out && !fileHere) return say("This file is not on this computer.");
-  if (fileState === FILE_STATE.GONE) {
-    return say(out ? `${peer} removed it before it arrived.` : `${peer} no longer has this file.`);
-  }
-  // Whoever sends a file can take it back until it has arrived.
-  const cancel: FileAction[] = out ? ["cancel"] : [];
-  if (typeof activity?.part === "number") {
-    return say(`${out ? "Sending" : "Receiving"}, ${progressText(activity.part, file)}`, ["pause", ...cancel], activity.part);
-  }
-  if (fileState === FILE_STATE.HOLD) return say(activity?.problem ?? (out ? "Paused." : null), ["go", ...cancel]);
-  const later = `It will ${out ? "be sent" : "arrive"} when you are both online.`;
-  if (peerState === "unconnected") return say(`You are offline. ${later}`, cancel);
-  if (peerState === "offline") return say(`${peer} is offline. ${later}`, cancel);
-  if (peerState === "locked") return say(`Waiting for ${peer} to open the chat.`, cancel);
-  if (activity?.blocked) return say(`No direct connection to ${peer} right now. The app keeps trying.`, cancel);
-  if (activity?.waits === "paused") return say(`${peer} has paused it.`, cancel);
-  if (activity?.waits) return say(`It is not on the device ${peer} is using now.`, cancel);
-  if (out && file.size > ASK_ABOVE_BYTES) return say(`Waiting for ${peer} to download it.`, cancel);
-  return say(moving ? "Next in line." : "Connecting…", cancel);
-}
-
-export function useFileStatus(message: Message, file: FileInfo, peerName: string): Status {
-  return describe(message, file, useActivity(message.id), usePeerState(), useMoving(), peerName);
-}
+export const useFileStatus = (message: Message, file: FileInfo, peerName: string): FileStatus =>
+  fileStatus(
+    message,
+    file,
+    { activity: useActivity(message.id), peerState: usePeerState(), moving: useMoving() },
+    peerName,
+    "computer"
+  );
 
 interface FileMessageProps {
   message: Message;
@@ -107,13 +55,28 @@ export function FileMessage({ message, file, name, label, peerName, terminal, on
     </button>
   ));
 
+  const voice = file.voice !== undefined && !broken && (
+    <VoiceMessage
+      id={message.id}
+      seconds={file.voice}
+      here={here}
+      terminal={terminal}
+      onMissing={run(fetchable ? "go" : "show")}
+      onError={() => setBroken(true)}
+    />
+  );
+
   if (terminal) {
     return (
       <span className="file-line">
-        <button type="button" className="file-line__name" onClick={run("show")}>
-          [{kind}] <span>{label}</span>
-        </button>{" "}
-        <span className="file-line__size">{sizeText(file.size)}</span>
+        {voice || (
+          <>
+            <button type="button" className="file-line__name" onClick={run("show")}>
+              [{kind}] <span>{label}</span>
+            </button>{" "}
+            <span className="file-line__size">{sizeText(file.size)}</span>
+          </>
+        )}
         {text ? (
           <span className="file-line__status">
             {text} {buttons}
@@ -136,6 +99,15 @@ export function FileMessage({ message, file, name, label, peerName, terminal, on
       {buttons}
     </div>
   );
+
+  if (voice) {
+    return (
+      <div className="file file--card">
+        {voice}
+        {status}
+      </div>
+    );
+  }
 
   if (kind === "picture" || kind === "video") {
     return (
@@ -226,6 +198,40 @@ export function LocationMessage({ place, terminal, onOpen }: { place: string; te
         <button type="button" onClick={onOpen}>
           Open map
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** Somebody shares where they are. The positions go from phone to phone, so here it
+    only says until when. */
+export function LiveLocation({ until, clock, terminal }: { until: number; clock: Clock; terminal: boolean }) {
+  // Draw it again when it ends.
+  const [, setEnded] = useState(false);
+  useEffect(() => {
+    const left = until - Date.now();
+    if (left <= 0) return;
+    const timer = window.setTimeout(() => setEnded(true), left + 50);
+    return () => window.clearTimeout(timer);
+  }, [until]);
+  const text = liveText(until, clock);
+  const where = until > Date.now() ? "The map is on the phone." : null;
+  if (terminal) {
+    return (
+      <span className="file-line">
+        [live location] {text}
+        {where && <span className="file-line__size"> {where}</span>}
+      </span>
+    );
+  }
+  return (
+    <div className="file file--card">
+      <div className="file__card">
+        <MapPin size={26} aria-hidden />
+        <span className="file__names">
+          <span className="file__name">Live location, {text}</span>
+          {where && <span className="file__size">{where}</span>}
+        </span>
       </div>
     </div>
   );

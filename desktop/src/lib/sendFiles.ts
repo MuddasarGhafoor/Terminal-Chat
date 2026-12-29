@@ -41,9 +41,11 @@ export async function sendFile(
   file: File,
   replyTo: string | undefined,
   cancelled: () => boolean,
-  onPart: (part: number) => void
+  onPart: (part: number) => void,
+  /** Of a voice message: how long it is. */
+  voice?: number
 ): Promise<Message | null> {
-  const size = await measure(file);
+  const size = voice === undefined ? await measure(file) : { voice };
   const id = await api.addFile(file.size);
   try {
     for (let at = 0; at < file.size && !cancelled(); at += PART) {

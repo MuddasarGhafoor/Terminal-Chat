@@ -26,10 +26,6 @@ export const ACCENTS: readonly Accent[] = ["green", "blue", "teal", "purple", "p
 export const TEXT_SIZES = { small: 0.9, normal: 1, large: 1.15, huge: 1.35 } as const;
 export type TextSize = keyof typeof TEXT_SIZES;
 
-/** What a line of the terminal view starts with, see linePrefix. On the phone only. */
-export type LineStyle = "path" | "short";
-export const LINE_STYLES: readonly LineStyle[] = ["path", "short"];
-
 /** How times are written: 6:06 PM or 18:06. */
 export type Clock = "12" | "24";
 export const CLOCKS: readonly Clock[] = ["12", "24"];
@@ -47,19 +43,17 @@ export interface Look {
   theme: Theme;
   accent: Accent;
   textSize: TextSize;
-  lineStyle: LineStyle;
   clock: Clock;
   tickStyle: TickStyle;
   hidden: readonly Part[];
   /** Time and ticks (the dot) that are at the right edge of a line in the terminal view,
-      instead of before the name. On the desktop only. */
+      instead of before the name. */
   atRight: readonly Part[];
 }
 export const DEFAULT_LOOK: Look = {
   theme: "terminal",
   accent: "green",
   textSize: "normal",
-  lineStyle: "path",
   clock: "12",
   tickStyle: "ticks",
   hidden: [],
@@ -83,7 +77,6 @@ export function lookFrom(saved: Partial<Record<keyof Look, unknown>>): Look {
     theme: oneOf(THEMES, saved.theme, DEFAULT_LOOK.theme),
     accent: oneOf(ACCENTS, saved.accent, DEFAULT_LOOK.accent),
     textSize: oneOf(Object.keys(TEXT_SIZES) as TextSize[], saved.textSize, DEFAULT_LOOK.textSize),
-    lineStyle: oneOf(LINE_STYLES, saved.lineStyle, DEFAULT_LOOK.lineStyle),
     clock: oneOf(CLOCKS, saved.clock, DEFAULT_LOOK.clock),
     tickStyle: oneOf(TICK_STYLES, saved.tickStyle, DEFAULT_LOOK.tickStyle),
     hidden: partsFrom(saved.hidden),
@@ -112,7 +105,7 @@ export interface Message {
   pinned: boolean;
   /** Starred on this device only. */
   starred: boolean;
-  /** The file it announces is on this device. Desktop only so far. */
+  /** The file it announces is on this device. */
   fileHere?: boolean;
   fileState?: FileState;
 }

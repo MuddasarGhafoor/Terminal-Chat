@@ -1,4 +1,39 @@
 {
-  "name": "TerminalChat",
-  "displayName": "TerminalChat"
+  "expo": {
+    "name": "TerminalChat",
+    "slug": "terminalchat",
+    "version": "1.0.0",
+    "platforms": ["android"],
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.terminalchat.mobile",
+      "versionCode": 1,
+      "allowBackup": false,
+      "predictiveBackGestureEnabled": false,
+      "softwareKeyboardLayoutMode": "resize",
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-foreground.png",
+        "backgroundImage": "./assets/icon-background.png",
+        "monochromeImage": "./assets/icon-one-color.png"
+      }
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {"icon": "./assets/notification.png", "color": "#3FD46B", "enableRemoteNotifications": false}
+      ],
+      ["expo-audio", {"enableBackgroundPlayback": false}],
+      ["expo-location", {"isAndroidForegroundServiceEnabled": true}],
+      ["expo-secure-store", {"configureAndroidBackup": false}],
+      ["expo-image-picker", {"cameraPermission": false}],
+      "expo-video",
+      "./plugins/android.js"
+    ]
+  }
 }

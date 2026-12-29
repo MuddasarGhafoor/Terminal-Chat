@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { fileKind, sizeText } from "@shared/files";
 import { clockTime } from "@shared/console";
+import { actionLabel, type FileAction } from "@shared/fileStatus";
 import type { FileInfo } from "@shared/messageText";
 import { api, errorText } from "../api";
 import { useEscape } from "../hooks/useEscape";
-import { formatDateSeparator } from "../lib/format";
+import { formatDateSeparator } from "@shared/format";
 import type { Clock, Message } from "../types";
-import { actionLabel, fileUrl, useFileStatus, type FileAction } from "./FileMessage";
+import { fileUrl } from "../lib/fileUrl";
+import { useFileStatus } from "./FileMessage";
 
 interface FileDialogProps {
   message: Message;
@@ -25,7 +27,7 @@ export function FileDialog({ message, file, name, peerName, clock, onFile, onClo
   const [broken, setBroken] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const kind = broken ? "file" : fileKind(name);
+  const kind = broken ? "file" : file.voice !== undefined ? "audio" : fileKind(name);
   const here = Boolean(message.fileHere);
 
   useEscape(onClose);

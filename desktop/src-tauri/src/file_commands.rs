@@ -26,6 +26,7 @@ use crate::ws_client;
 const MAX_SIGNAL: usize = 32 * 1024;
 /// A picture is never bigger than this in one direction.
 const MAX_PIXELS: u32 = 100_000;
+const MAX_VOICE_SECONDS: u32 = 24 * 60 * 60;
 
 fn unreadable() -> AppError {
     AppError::InvalidInput("The file could not be read.".into())
@@ -71,12 +72,19 @@ pub fn send_file(
     name: String,
     width: Option<u32>,
     height: Option<u32>,
+    voice: Option<u32>,
     reply_to: Option<String>,
 ) -> AppResult<MessageDto> {
     let session = state.current_session()?;
     let (key, size) = files::finish_adding(&session.files, &state.adding, &id)?;
     let fits = |pixels: &u32| (1..=MAX_PIXELS).contains(pixels);
-    let header = FileHeader { key, size, width: width.filter(fits), height: height.filter(fits) };
+    let header = FileHeader {
+        key,
+        size,
+        width: width.filter(fits),
+        height: height.filter(fits),
+        voice: voice.filter(|seconds| *seconds <= MAX_VOICE_SECONDS),
+    };
     let reply_to = reply_to.filter(|id| id.len() <= 64 && !id.chars().any(char::is_control));
     let content = control::encode_file(reply_to.as_deref(), &header, &files::safe_name(&name))?;
     let sent = store_and_send_with(&state, &session, id.clone(), &content, |store| {
@@ -278,4 +286,44 @@ pub async fn open_file(app: AppHandle, state: State<'_, AppState>, id: String) -
     app.opener()
         .open_path(copy.display().to_string(), None::<&str>)
         .map_err(|_| AppError::InvalidInput("There is no program for this kind of file. You can save it instead.".into()))
+}
+
+// ---- All files -------------------------------------------------------------------
+
+/// The messages with files, the newest first.
+#[tauri::command]
+pub async fn list_files(state: State<'_, AppState>) -> AppResult<Vec<MessageDto>> {
+    let session = state.current_session()?;
+    run_blocking(move || {
+        let store = session.db.lock().expect("db lock");
+        db::list_files(&store.conn, &store.key, &session.username)
+    })
+    .await
+}
+
+/// Remove files from this computer. Their messages stay, and what the other person sent
+/// can be fetched again as long as they have it. Something that has not reached the
+/// other person yet is left alone. Returns how many were removed.
+#[tauri::command]
+pub async fn remove_files(app: AppHandle, state: State<'_, AppState>, ids: Vec<String>) -> AppResult<usize> {
+    let session = state.current_session()?;
+    run_blocking(move || {
+        let mut removed = 0;
+        for id in ids {
+            let Ok(row) = files::row(&session, &id) else { continue };
+            let waiting = row.outgoing && ![db::FILE_ARRIVED, db::FILE_GONE].contains(&row.state);
+            if !row.here || waiting {
+                continue;
+            }
+            {
+                let store = session.db.lock().expect("db lock");
+                db::file_removed(&store.conn, &session.username, &id)?;
+            }
+            files::remove(&session.files, &id);
+            ws_client::show_change(&app, stored_message(&session, &id)?);
+            removed += 1;
+        }
+        Ok(removed)
+    })
+    .await
 }

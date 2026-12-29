@@ -20,7 +20,7 @@ export interface Bootstrap {
 export interface LoginResult {
   username: string;
   peerUsername: string;
-  /** What was saved about the look, see lib/looks.ts. */
+  /** What was saved about the look, see shared/looks.ts. */
   look: Record<string, string>;
   /** The first message that came in since the chat was last open. */
   firstUnreadId: string | null;
@@ -53,6 +53,8 @@ export interface DeviceOptions {
   /** When the newest automatic backup was made. */
   lastBackup: number | null;
   panicKey: PanicKey;
+  /** There is a PIN for the locked chat. */
+  pin: boolean;
 }
 
 export interface NewAccounts {

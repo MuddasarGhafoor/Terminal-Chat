@@ -17,8 +17,10 @@ mod device;
 mod error;
 mod file_commands;
 mod files;
+mod keys;
 mod log_file;
 mod notifications;
+mod pin;
 mod settings;
 mod setup;
 mod shortcut;
@@ -106,7 +108,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap,
             commands::login,
-            commands::login_wait,
+            commands::login_state,
+            commands::set_pin,
             commands::change_password,
             commands::list_messages,
             commands::get_messages,
@@ -139,6 +142,7 @@ pub fn run() {
             commands::show_file,
             commands::export_backup,
             commands::import_backup,
+            commands::export_chat,
             commands::create_accounts,
             commands::import_setup,
             commands::import_setup_file,
@@ -157,6 +161,8 @@ pub fn run() {
             file_commands::set_file_step,
             file_commands::save_file,
             file_commands::open_file,
+            file_commands::list_files,
+            file_commands::remove_files,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

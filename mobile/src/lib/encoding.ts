@@ -1,55 +1,11 @@
-// Byte/string/base64 helpers with no external dependencies, so the crypto layer
-// never depends on platform TextEncoder/atob availability (Hermes differs).
+// Byte/string/base64 helpers. The text ones have no dependencies, so the crypto layer
+// never depends on TextEncoder/atob being there (Hermes differs).
 
-const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+import {fromByteArray, toByteArray} from 'react-native-quick-base64';
 
-const B64_LOOKUP: Int16Array = (() => {
-  const table = new Int16Array(256).fill(-1);
-  for (let i = 0; i < B64_CHARS.length; i++) {
-    table[B64_CHARS.charCodeAt(i)] = i;
-  }
-  return table;
-})();
+export const bytesToBase64 = (bytes: Uint8Array): string => fromByteArray(bytes);
 
-export function bytesToBase64(bytes: Uint8Array): string {
-  let out = '';
-  let i = 0;
-  for (; i + 2 < bytes.length; i += 3) {
-    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
-    out +=
-      B64_CHARS[(n >> 18) & 63] +
-      B64_CHARS[(n >> 12) & 63] +
-      B64_CHARS[(n >> 6) & 63] +
-      B64_CHARS[n & 63];
-  }
-  const rem = bytes.length - i;
-  if (rem === 1) {
-    const n = bytes[i] << 16;
-    out += B64_CHARS[(n >> 18) & 63] + B64_CHARS[(n >> 12) & 63] + '==';
-  } else if (rem === 2) {
-    const n = (bytes[i] << 16) | (bytes[i + 1] << 8);
-    out += B64_CHARS[(n >> 18) & 63] + B64_CHARS[(n >> 12) & 63] + B64_CHARS[(n >> 6) & 63] + '=';
-  }
-  return out;
-}
-
-export function base64ToBytes(b64: string): Uint8Array {
-  const out = new Uint8Array(Math.floor((b64.length * 3) / 4) + 3);
-  let bits = 0;
-  let value = 0;
-  let oi = 0;
-  for (let i = 0; i < b64.length; i++) {
-    const c = B64_LOOKUP[b64.charCodeAt(i)];
-    if (c === -1) continue; // skip '=', whitespace, newlines
-    value = (value << 6) | c;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out[oi++] = (value >> bits) & 0xff;
-    }
-  }
-  return out.subarray(0, oi);
-}
+export const base64ToBytes = (b64: string): Uint8Array => toByteArray(b64.replace(/\s+/g, ''));
 
 export function utf8ToBytes(str: string): Uint8Array {
   const out: number[] = [];
@@ -115,13 +71,13 @@ export function concatBytes(...arrays: Uint8Array[]): Uint8Array {
 }
 
 export function hexToBytes(hex: string): Uint8Array {
-  const clean = hex.length % 2 === 0 ? hex : `0${hex}`;
-  const out = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-  }
+  const out = new Uint8Array(hex.length >> 1);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
+
+export const bytesToHex = (bytes: Uint8Array): string =>
+  Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 
 /** Constant-time comparison of two byte arrays of equal length. */
 export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {

@@ -1,31 +1,32 @@
-// Cross-platform Gradle wrapper runner.
-//
-// `./gradlew` works on POSIX but breaks on Windows: pnpm runs npm scripts via
-// cmd.exe, which rejects the `./` prefix ("'.' is not recognized...") and needs
-// the `gradlew.bat` wrapper rather than the Unix `gradlew` shell script. Pick
-// the right wrapper for the platform and run it from android/ with whatever
-// Gradle tasks were passed on the command line.
+// Build the Android app: make the project in android/, then run Gradle in it.
 //
 //   node scripts/gradlew.mjs assembleRelease
+//
+// android/ is not in the repository. Expo makes it from app.json, plugins/ and modules/, and
+// it is made again before every build because it depends on the account that is built in.
+// Gradle is started through its wrapper: gradlew.bat on Windows, gradlew elsewhere.
+
 import {spawnSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const isWindows = process.platform === 'win32';
-const androidDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'android');
-// The `.\` / `./` prefix is required: cmd.exe rejects the Unix `./`, and many
-// Windows setups exclude the current directory from the exe search path, so a
-// bare `gradlew.bat` is "not recognized" unless explicitly prefixed.
-const wrapper = isWindows ? '.\\gradlew.bat' : './gradlew';
+const mobileDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const androidDir = join(mobileDir, 'android');
+const tasks = process.argv.slice(2);
 
-const res = spawnSync(wrapper, process.argv.slice(2), {
-  cwd: androidDir,
-  stdio: 'inherit',
-  // On Windows the .bat wrapper resolves through the shell (PATHEXT).
-  shell: isWindows,
-});
-if (res.error) {
-  console.error(`failed to start ${wrapper}: ${res.error.message}`);
-  process.exit(1);
+function run(command, args, cwd) {
+  // On Windows both commands are .bat or .cmd files, which only a shell can start.
+  const {error, status} = spawnSync(command, args, {cwd, stdio: 'inherit', shell: isWindows});
+  if (error) console.error(`failed to start ${command}: ${error.message}`);
+  if (error || status !== 0) process.exit(status || 1);
 }
-process.exit(res.status ?? 1);
+
+if (tasks.includes('clean')) {
+  if (!existsSync(androidDir)) process.exit(0);
+} else {
+  run('pnpm', ['run', 'prebuild'], mobileDir);
+}
+// The leading .\ or ./ is needed: many systems do not look for programs in the current folder.
+run(isWindows ? '.\\gradlew.bat' : './gradlew', tasks, androidDir);

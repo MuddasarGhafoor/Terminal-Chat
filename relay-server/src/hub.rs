@@ -53,7 +53,7 @@ use crate::config::RelayConfig;
 
 /// How long a fresh socket may stay silent before sending Hello.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
-/// Idle read timeout; clients ping every 30 seconds.
+/// Idle read timeout. Clients ping every 30 seconds, and answer our pings.
 const READ_TIMEOUT: Duration = Duration::from_secs(120);
 /// Defensive cap on simultaneous devices per user. A normal user has two
 /// (desktop + phone); beyond this the oldest connection is evicted so a
@@ -67,6 +67,9 @@ pub struct Limits {
     pub forget_device_after: Duration,
     /// Most messages kept for one recipient.
     pub queue_per_user: usize,
+    /// How often a connection is pinged. A phone that sleeps cannot do that itself, but
+    /// a ping wakes it for long enough to answer, which keeps the connection open.
+    pub ping_every: Duration,
 }
 
 impl Default for Limits {
@@ -74,6 +77,7 @@ impl Default for Limits {
         Limits {
             forget_device_after: Duration::from_secs(30 * 24 * 60 * 60),
             queue_per_user: MAX_QUEUE_PER_USER,
+            ping_every: Duration::from_secs(50),
         }
     }
 }
@@ -422,9 +426,18 @@ pub async fn handle_connection(hub: Arc<Hub>, stream: TcpStream, addr: SocketAdd
     info!("{username} connected from {addr} (conn {conn_id}, device {device_id})");
 
     // --- Writer task -------------------------------------------------------
+    let ping_every = hub.limits.ping_every;
     let writer = tokio::spawn(async move {
-        while let Some(text) = rx.recv().await {
-            if sink.send(WsMessage::Text(text)).await.is_err() {
+        let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + ping_every, ping_every);
+        loop {
+            let message = tokio::select! {
+                text = rx.recv() => match text {
+                    Some(text) => WsMessage::Text(text),
+                    None => break,
+                },
+                _ = ping.tick() => WsMessage::Ping(Vec::new()),
+            };
+            if sink.send(message).await.is_err() {
                 break;
             }
         }

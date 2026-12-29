@@ -1,28 +1,30 @@
-// The pinned messages, above the chat. Tapping shows the message; with more than
-// one, each tap goes on to the next.
+// The pinned messages, above the chat. Tapping shows the message; with more than one,
+// each tap goes on to the next.
 
-import React, {useState} from 'react';
+import {useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {Pin, X} from 'lucide-react-native';
 import {messagePreview} from '@shared/files';
 import type {Message} from '@shared/types';
-import type {ThemeColors} from '../theme/theme';
+
+import {useColors} from '../theme/theme';
 
 interface Props {
-  colors: ThemeColors;
   /** The one that was pinned last comes first. */
   messages: Message[];
   onShow: (id: string) => void;
   onUnpin: (message: Message) => void;
 }
 
-export function PinnedBar({colors, messages, onShow, onUnpin}: Props) {
+export function PinnedBar({messages, onShow, onUnpin}: Props) {
+  const colors = useColors();
   const [index, setIndex] = useState(0);
   if (!messages.length) return null;
   const at = index % messages.length;
   const message = messages[at];
+  const font = {fontFamily: colors.font, fontSize: 13};
   return (
-    <View style={[styles.bar, {backgroundColor: colors.bgPanel, borderBottomColor: colors.border}]}>
+    <View style={[styles.bar, {backgroundColor: colors.bgPanel, borderBottomColor: colors.line}]}>
       <Pressable
         style={styles.show}
         onPress={() => {
@@ -30,10 +32,10 @@ export function PinnedBar({colors, messages, onShow, onUnpin}: Props) {
           setIndex(at + 1);
         }}>
         <Pin size={15} color={colors.accent} />
-        <Text style={[styles.label, {color: colors.accent}]}>
+        <Text style={[font, {color: colors.accent, fontWeight: '600'}]}>
           {messages.length > 1 ? `Pinned ${at + 1} of ${messages.length}` : 'Pinned'}
         </Text>
-        <Text style={[styles.text, {color: colors.fgDim}]} numberOfLines={1}>
+        <Text style={[font, styles.text, {color: colors.fgDim}]} numberOfLines={1}>
           {messagePreview(message.content)}
         </Text>
       </Pressable>
@@ -45,32 +47,8 @@ export function PinnedBar({colors, messages, onShow, onUnpin}: Props) {
 }
 
 const styles = StyleSheet.create({
-  bar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    paddingRight: 8,
-  },
-  show: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingLeft: 12,
-    paddingVertical: 9,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  text: {
-    flex: 1,
-    fontSize: 13,
-  },
-  close: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  bar: {flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, paddingRight: 8},
+  show: {flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, paddingVertical: 9},
+  text: {flex: 1},
+  close: {width: 32, height: 32, alignItems: 'center', justifyContent: 'center'},
 });

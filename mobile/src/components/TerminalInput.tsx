@@ -1,78 +1,51 @@
-// The last line of the terminal view: messages are typed right below the ones
-// before, and commands take the place of buttons, like
-// desktop/src/components/TerminalInput.tsx.
+// The last line of the terminal view: messages are typed right below the ones before, as
+// in a console, like desktop/src/components/TerminalInput.tsx. There are no buttons; what
+// they do are commands such as /search and /settings (see shared/console.ts).
 
-import React, {useEffect, useRef, useState} from 'react';
-import {Modal, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps} from 'react-native';
-import {chatHelp, inputPrompt, parseChat, type ChatCommand} from '@shared/console';
+import {useRef, useState} from 'react';
+import {Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance} from 'react-native';
+import {waitingText} from '@shared/console';
 import {messagePreview} from '@shared/files';
-import type {LineStyle} from '@shared/types';
-import {MAX_CHARS, useComposer, type ComposerProps} from '../lib/useComposer';
-import {TERMINAL} from '../theme/theme';
-import {EmojiPicker} from './EmojiPicker';
+import {highlightTyped, typedLanguage} from '@shared/highlight';
+import type {Look} from '@shared/types';
 
-/** The commands that are not dealt with here. */
-export type OuterCommand = Exclude<ChatCommand, {name: 'emoji' | 'help' | 'clear'}>;
+import {useCommands, type OuterCommand} from '../lib/useCommands';
+import {useComposer, type ComposerProps} from '../lib/useComposer';
+import {TERMINAL, useColors} from '../theme/theme';
+import {CodeText} from './CodeText';
+import {EmojiDialog} from './EmojiPicker';
+import {LineStart} from './LineStart';
 
 interface Props extends ComposerProps {
   userName: string;
-  lineStyle: LineStyle;
-  /** Runs a command; the answer is shown above the line. */
+  look: Look;
+  autoFocus: boolean;
   onCommand: (command: OuterCommand) => string | null;
 }
 
-// Enter sends, also in a field of several lines. React Native has this since
-// 0.72, but its types do not know it yet.
-const SEND_ON_ENTER = {submitBehavior: 'submit'} as TextInputProps;
-
 export function TerminalInput(props: Props) {
-  const {colors, userName, peerName, target, onCancelTarget, lineStyle, error, onCommand} = props;
-  const {text, type, editing, submit} = useComposer(props);
-  const fieldRef = useRef<TextInput>(null);
-  /** The answer to the last command. */
-  const [output, setOutput] = useState<{error: boolean; lines: string[]} | null>(null);
+  const {userName, peerName, target, onCancelTarget, look, autoFocus, error, waiting, onCommand} = props;
+  const colors = useColors();
+  const fieldRef = useRef<TextInputInstance>(null);
   const [picking, setPicking] = useState(false);
+  const composer = useComposer(props, fieldRef);
+  const {text, editing, field, inCode, insert} = composer;
+  const {output, enter} = useCommands(composer, onCommand, () => setPicking(true));
+  const hasCode = text.includes('```');
 
-  useEffect(() => {
-    if (target) fieldRef.current?.focus();
-  }, [target]);
-
-  const run = (command: ChatCommand) => {
-    setOutput(null);
-    if (command.name === 'help') {
-      setOutput({error: false, lines: chatHelp(true)});
-    } else if (command.name === 'emoji') {
-      setPicking(true);
-    } else if (command.name !== 'clear') {
-      const answer = onCommand(command);
-      if (answer) setOutput({error: false, lines: [answer]});
-    }
-  };
-
-  const enter = () => {
-    const line = text.trim();
-    // An edit is always text.
-    const parsed = editing ? {text: line} : parseChat(line);
-    if ('error' in parsed) {
-      setOutput({error: true, lines: [parsed.error]});
-    } else if ('command' in parsed) {
-      type('');
-      run(parsed.command);
-    } else {
-      setOutput(null);
-      void submit(parsed.text);
-    }
-  };
-
-  const font = {fontFamily: colors.font, fontSize: 14 * colors.scale, lineHeight: 20 * colors.scale};
+  const font = {fontFamily: colors.font, fontSize: 13.5 * colors.scale, lineHeight: 20 * colors.scale};
   const small = {...font, fontSize: 12 * colors.scale, lineHeight: 18 * colors.scale};
+  const word = (label: string, run: () => void) => (
+    <Pressable onPress={run} hitSlop={12} accessibilityRole="button">
+      <Text style={[small, {color: colors.fgDim}]}>[{label}]</Text>
+    </Pressable>
+  );
 
   return (
     <View style={styles.box}>
+      {waiting > 0 && <Text style={[small, styles.output, {color: TERMINAL.yellow}]}>{waitingText(waiting)}</Text>}
       {output && (
-        <Text style={[small, styles.output, {color: output.error ? colors.danger : colors.fgDim}]}>
-          {output.lines.join('\n')}
-        </Text>
+        <Text style={[small, styles.output, {color: output.error ? colors.danger : colors.fgDim}]}>{output.text}</Text>
       )}
       {error && <Text style={[small, styles.output, {color: colors.danger}]}>{error}</Text>}
       {target && (
@@ -81,68 +54,54 @@ export function TerminalInput(props: Props) {
             {editing ? 'edit' : `reply to ${target.message.direction === 'out' ? userName : peerName}`}:{' '}
             {messagePreview(target.message.content)}
           </Text>
-          <Pressable onPress={onCancelTarget} hitSlop={10} accessibilityLabel="Cancel">
-            <Text style={[small, {color: colors.fgDim}]}> [cancel]</Text>
-          </Pressable>
+          {word('cancel', onCancelTarget)}
         </View>
       )}
-      <View style={styles.row}>
-        <Text style={[font, {color: colors.accent}]}>{inputPrompt(lineStyle, userName)}</Text>
+      {hasCode && (
+        <View style={[styles.row, styles.codeBar, {backgroundColor: colors.codeBg}]}>
+          <Text style={[small, {color: colors.fgDim}]}>
+            {typedLanguage(text) ?? 'code'}
+            {inCode && ' · Enter: new line'}
+          </Text>
+          {word('send', enter)}
+        </View>
+      )}
+      <View style={[styles.row, styles.line, hasCode && {backgroundColor: colors.codeBg}]}>
+        <Text style={font}>
+          <LineStart name={userName} mine look={look} />
+        </Text>
         <TextInput
-          {...SEND_ON_ENTER}
+          {...field}
           ref={fieldRef}
           style={[font, styles.field, {color: colors.fg}]}
-          value={text}
-          onChangeText={value => type(value, value.startsWith('/'))}
+          // Code gets its colours while it is typed.
+          value={hasCode ? undefined : text}
           onSubmitEditing={enter}
-          returnKeyType="send"
-          multiline
-          autoFocus
-          maxLength={MAX_CHARS}
+          submitBehavior={inCode ? 'newline' : 'submit'}
+          returnKeyType={inCode ? 'default' : 'send'}
+          autoCorrect={!hasCode}
+          autoFocus={autoFocus}
           cursorColor={colors.fg}
-          accessibilityLabel="Message"
-        />
+          selectionColor={`${colors.accent}66`}
+          accessibilityLabel="Message">
+          {hasCode ? <CodeText tokens={highlightTyped(text)} /> : undefined}
+        </TextInput>
       </View>
-      {/* A tap anywhere below brings the keyboard. */}
+      {/* A tap below the line brings the keyboard. */}
       <Pressable style={styles.rest} onPress={() => fieldRef.current?.focus()} accessible={false} />
 
-      {picking && (
-        <Modal transparent animationType="fade" onRequestClose={() => setPicking(false)}>
-          <Pressable
-            style={[styles.overlay, {backgroundColor: colors.overlay}]}
-            onPress={() => setPicking(false)}>
-            <Pressable style={styles.picker}>
-              <EmojiPicker
-                colors={colors}
-                onPick={emoji => {
-                  setPicking(false);
-                  type(text + emoji);
-                }}
-              />
-            </Pressable>
-          </Pressable>
-        </Modal>
-      )}
+      {picking && <EmojiDialog title="Emoji" onPick={insert} onClose={() => setPicking(false)} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  box: {flexGrow: 1, paddingHorizontal: 14},
+  box: {paddingHorizontal: 12},
   output: {marginVertical: 6},
-  row: {flexDirection: 'row'},
+  row: {flexDirection: 'row', columnGap: 10},
+  line: {columnGap: 0},
+  codeBar: {justifyContent: 'space-between', paddingHorizontal: 8, paddingVertical: 4, marginTop: 4},
   target: {flexShrink: 1, color: TERMINAL.yellow},
-  field: {
-    flex: 1,
-    padding: 0,
-    margin: 0,
-    textAlignVertical: 'top',
-  },
-  rest: {flex: 1, minHeight: 30},
-  overlay: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 24,
-  },
-  picker: {width: '100%', maxWidth: 360, alignSelf: 'center'},
+  field: {flex: 1, padding: 0, margin: 0, textAlignVertical: 'top'},
+  rest: {height: 44},
 });

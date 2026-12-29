@@ -10,7 +10,8 @@ description = "Private secure desktop messenger between exactly two predefined u
 
 [lib]
 name = "terminalchat_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# The other types are only for phone apps made with Tauri, and take 1 GB in every build.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -2,9 +2,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Copy, Download, Eye, Pencil, Pin, PinOff, Reply, Star, StarOff, Trash2 } from "lucide-react";
+import { liveUntil } from "@shared/files";
+import type { FileAction } from "@shared/fileStatus";
 import { parseMessageContent } from "@shared/messageText";
 import type { Message } from "../types";
-import type { FileAction } from "./FileMessage";
 import { ReactionRow } from "./ReactionRow";
 
 export interface MenuPosition {
@@ -46,6 +47,7 @@ function beside(at: number, size: number, room: number, end = at): number {
 export function MessageMenu(props: MessageMenuProps) {
   const { message, at, onClose } = props;
   const { file } = parseMessageContent(message.content);
+  const isText = !file && liveUntil(message) === null;
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: 0, top: 0, transformOrigin: "" });
 
@@ -125,8 +127,8 @@ export function MessageMenu(props: MessageMenuProps) {
               {item("Reply", <Reply size={16} />, props.onReply)}
               {file && item("Show", <Eye size={16} />, () => props.onFile("show"))}
               {file && message.fileHere && item("Save as", <Download size={16} />, () => props.onFile("save"))}
-              {!file && item("Copy", <Copy size={16} />, props.onCopy)}
-              {!file && message.direction === "out" && item("Edit", <Pencil size={16} />, props.onEdit)}
+              {isText && item("Copy", <Copy size={16} />, props.onCopy)}
+              {isText && message.direction === "out" && item("Edit", <Pencil size={16} />, props.onEdit)}
               {message.pinned
                 ? item("Unpin", <PinOff size={16} />, props.onPin)
                 : item("Pin for both", <Pin size={16} />, props.onPin)}

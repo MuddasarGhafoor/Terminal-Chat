@@ -29,7 +29,7 @@ cargo --version              # after installing from https://rustup.rs
 Android tools (only for the mobile APKs):
 
 ```bash
-sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.30.5"
 ```
 
 ```powershell
@@ -86,11 +86,11 @@ pnpm dev:user-b
 Mobile in dev (relay running, emulator started):
 
 ```bash
-pnpm -C mobile start
+pnpm -C mobile android         # makes mobile/android, builds and installs the app
 ```
 
 ```bash
-pnpm -C mobile android
+pnpm -C mobile start           # later, when only TypeScript changed
 ```
 
 Mobile on a physical device over USB:
@@ -191,6 +191,10 @@ pnpm -C mobile build:android   # APK  → mobile/android/app/build/outputs/apk/r
 pnpm -C mobile bundle:android  # AAB  → mobile/android/app/build/outputs/bundle/release/
 ```
 
+The phone app without an account is built by GitHub after every push that changes it. Open the
+page **Actions** of the repository, then the newest run of **Phone app**, and download
+`terminalchat.apk` at the bottom.
+
 ## Tests & checks
 
 ```bash
@@ -217,6 +221,10 @@ pnpm -C mobile typecheck
 pnpm -C mobile lint
 ```
 
+```bash
+pnpm -C mobile test            # the phone's core, on the computer
+```
+
 ## Handy one-liners
 
 ```bash
@@ -229,6 +237,6 @@ TERMINALCHAT_RELAY_BIND=0.0.0.0:9443 pnpm relay
 ```
 
 ```bash
-# regenerate the mobile Gradle wrapper (from mobile/android) if it goes missing
-gradle wrapper --gradle-version 8.8 --distribution-type all
+# make mobile/android again from app.json, plugins/ and modules/ (every build does this too)
+pnpm -C mobile prebuild
 ```

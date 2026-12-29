@@ -1,9 +1,5 @@
-# pnpm 10+/11 reads layout settings from here (not .npmrc). React Native needs a
-# flat, npm-style node_modules so that:
-#   - android/settings.gradle can includeBuild("../node_modules/@react-native/
-#     gradle-plugin") - a transitive dep pnpm otherwise hides in its store.
-#   - RN autolinking ("npx react-native config") and Metro resolve native modules.
-# "hoisted" makes pnpm lay out node_modules like npm/yarn while still using pnpm.
+# pnpm reads the layout from here. "hoisted" makes a flat node_modules like npm's,
+# which the Android build and Metro find everything in.
 nodeLinker: hoisted
-patchedDependencies:
-  react-native-argon2: patches/react-native-argon2.patch
+# Install scripts of libraries are never run. Without this line pnpm also stops at the first one.
+strictDepBuilds: false

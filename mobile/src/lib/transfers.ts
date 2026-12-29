@@ -1,0 +1,18 @@
+// The transfers of files (shared/transfers.ts) in this app.
+
+import {useSyncExternalStore} from 'react';
+import {activityOf, currentPeerState, isMoving, startTransfers as start, subscribe} from '@shared/transfers';
+
+import {api, errorText, on} from '../core/api';
+import {servePositions} from './live';
+import {uuidv4} from './rand';
+import {connection} from './webrtc';
+
+export {setMoving} from '@shared/transfers';
+
+/** Begin after the first login. Everything goes on until the app closes. */
+export const startTransfers = () => start({api, on, errorText, uuid: uuidv4, connection, other: servePositions});
+
+export const useActivity = (id: string) => useSyncExternalStore(subscribe, () => activityOf(id));
+export const usePeerState = () => useSyncExternalStore(subscribe, currentPeerState);
+export const useMoving = () => useSyncExternalStore(subscribe, isMoving);

@@ -89,4 +89,4 @@ console.log(`  written:    mobile/src/config/app.config.json, identity.json`);
 console.log('');
 console.log('These files now contain this user\'s secrets (relay token + password-');
 console.log('encrypted private key). Treat them like config/ - do not commit to a');
-console.log('non-private repo. Rebuild the app (pnpm android) to apply.');
+console.log('non-private repo. Build the app again (pnpm -C mobile build:android) to apply.');

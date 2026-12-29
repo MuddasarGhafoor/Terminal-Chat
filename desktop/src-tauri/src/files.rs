@@ -492,7 +492,7 @@ mod tests {
             add_part(&adding, &id, part).unwrap();
         }
         let (key, size) = finish_adding(dir, &adding, &id).unwrap();
-        let header = FileHeader { key, size, width: None, height: None };
+        let header = FileHeader { key, size, width: None, height: None, voice: None };
         (id, FileRow { outgoing: false, here: true, state: 0, header, name: "a.bin".into() })
     }
 

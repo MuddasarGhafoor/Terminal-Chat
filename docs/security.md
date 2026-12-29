@@ -21,11 +21,15 @@ opens on the other.
 - When you log in, the app combines your private key and the other person's public
   key to compute **one shared conversation key** (X25519 key agreement, then
   HKDF-SHA256). Both sides independently compute the *same* key without ever
-  sending it anywhere. The key is derived from the **sorted pair of usernames**, so
-  every device a user owns derives the identical key - which is what lets a person
-  read the conversation on both their laptop and their phone.
-- Every message is sealed with **AES-256-GCM** using that key and a fresh random
-  nonce. Extra data (sender, recipient, message id, time) is bound into the seal,
+  sending it anywhere. It proves that a message comes from one of the two people.
+- On top of that every **device** makes a **new key pair each day** and announces the public
+  half to the devices of both people. Every message is sealed with **AES-256-GCM** under a
+  random key of its own, and that key is wrapped once for every device that should read it.
+  Wrapping needs both: the device's key of the day and the conversation key.
+- Replaced private keys are **deleted after 7 days**. From then on nobody can open what was
+  recorded on its way, not even with the permanent keys of both people.
+- A device that finds no key for itself, because it is new or was away for long, asks for the
+  message again. Extra data (sender, recipient, message id, time) is bound into the seal,
   so a sealed message cannot be replayed in a different context or swapped for
   another.
 - The **relay only ever sees the sealed version** - it has no keys and cannot read
@@ -42,6 +46,10 @@ opens on the other.
 - A direct connection has one consequence: **both computers learn each other's internet
   address**, as with a call in most messengers. The STUN servers of Cloudflare and Google
   see the address of an app too, but nothing about the chat or the file.
+- A **live location** goes over the same direct connection, from phone to phone. Only the newest
+  position is kept, in memory. The message in the chat only says that it is shared and until
+  when. The map pictures come from OpenStreetMap, so its server sees which area is looked at,
+  and from which internet address, but not who is there.
 - A file from the other person is marked as coming from the internet, so Windows treats it
   with the same care as a download. Programs and scripts are not opened from the chat.
 
@@ -62,6 +70,15 @@ seconds, then for 1, 5 and 15 minutes. The count survives a restart. It stops
 someone who tries at your device; someone who copied the files is held back only by
 Argon2id and the strength of your password.
 
+**A PIN** is far too short to protect anything alone, so it never replaces the encryption:
+
+- On the desktop it only opens a chat that was locked. After every start of the app the
+  password is needed once. The PIN is stored sealed with the key of the database.
+- On the phone it also works after a start. The keys that the password would give are sealed
+  with a random key, which is kept in Android's secure storage and sealed with the PIN. A
+  copy of the storage is useless without this phone. The **fingerprint** works the same way.
+- After five wrong PINs only the password opens the chat.
+
 **A new password**, set in Settings, encrypts your private key and all stored
 messages again with new keys. It counts for that device only. The key pair stays the
 same, so nothing changes for the other person. An app that was built with its
@@ -80,8 +97,8 @@ so does an old setup file: delete installers and setup files you no longer need.
   closes, the second is yours to look after.
 - **Your private key on disk:** stored in `identity.json` **encrypted with your
   password** (AES-256-GCM). Useless to anyone who copies the file.
-- **Small UI state** (look, recent emoji, the notification toggle) is the only
-  thing stored outside the encrypted database - and it holds no password, message
+- **Small UI state** (look, recent emoji, the switches in Settings) is the only
+  readable thing stored outside the encrypted database - and it holds no password, message
   text, or keys.
 
 ## What the relay can and cannot see
@@ -130,6 +147,9 @@ person who wrote the original message. A star never leaves your device.
 - An **automatic backup** uses the key of the local database, which is also made from your
   password, so the password is not kept anywhere. The file name contains your username.
   A message that was deleted stays in the backups of the days before for up to a week.
+- An **exported chat** is a readable text with readable files. It is meant for other programs
+  and people, so anyone who gets the folder can read it. The app asks for your password
+  before it writes one.
 
 ## Good habits
 
@@ -143,10 +163,13 @@ person who wrote the original message. A star never leaves your device.
 
 - This is a two-person tool with **manually shared keys**. It is not a
   general-purpose secure messenger and has **not** had a formal security audit.
-- There is no forward secrecy: the conversation key is static (derived once from
-  the two identities). Compromise of a private key exposes past messages that were
-  captured. This is a deliberate simplicity trade-off for a two-person tool.
+- Old messages on their way are safe after 7 days, not at once: whoever steals the keys out of
+  an unlocked device can open what was recorded in the last week, and what is stored on that
+  device. The very first messages, before both apps have been online together, are sealed
+  with the conversation key alone.
 - The Argon2id password check and the encrypted key/database are what actually
   protect your data at rest; an unlocked, logged-in session on an unattended device
   is readable until the auto-lock locks it. On Windows, locking the computer locks
-  the chat too.
+  the chat too, and the phone locks it after a minute away from the app.
+- The phone app keeps a connection open in the background, so your internet provider can see
+  that the phone talks to the relay, as with any messenger.

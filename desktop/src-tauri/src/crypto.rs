@@ -9,9 +9,10 @@
 //!   of BOTH users (manual key distribution = mutual authentication, no
 //!   trust-on-first-use). Private key at rest is AES-256-GCM encrypted.
 //! * Transport (end-to-end): X25519 ECDH -> HKDF-SHA256 -> a 256-bit
-//!   conversation key; each message is sealed with AES-256-GCM under a
-//!   fresh random 96-bit nonce, with AAD binding sender, recipient,
-//!   message id and timestamp (prevents replay into a different context).
+//!   conversation key. It proves who wrote a message; what opens one are the
+//!   keys of the devices, which change every day (see keys.rs). AES-256-GCM
+//!   with AAD binding sender, recipient, message id and timestamp (prevents
+//!   replay into a different context).
 //! * Files: every file is sealed under a random key of its own, in numbered blocks
 //!   (AES-256-GCM, the number is the nonce). The key travels inside the message
 //!   that announces the file.
@@ -104,6 +105,17 @@ pub fn aead_decrypt(key: &[u8; 32], nonce: &[u8], ciphertext: &[u8], aad: &[u8])
     cipher
         .decrypt(Nonce::from_slice(nonce), Payload { msg: ciphertext, aad })
         .map_err(|_| AppError::Crypto("decryption failed (wrong key or tampered data)".into()))
+}
+
+/// Seal something under a key that is used for nothing else, so it needs no nonce.
+pub fn aead_seal_once(key: &[u8; 32], plaintext: &[u8], aad: &[u8]) -> AppResult<Vec<u8>> {
+    Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key))
+        .encrypt(&Nonce::default(), Payload { msg: plaintext, aad })
+        .map_err(|_| AppError::Crypto("encryption failed".into()))
+}
+
+pub fn aead_open_once(key: &[u8; 32], sealed: &[u8], aad: &[u8]) -> AppResult<Vec<u8>> {
+    aead_decrypt(key, &[0; 12], sealed, aad)
 }
 
 /// A new random 256-bit key.

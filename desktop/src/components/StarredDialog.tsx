@@ -6,7 +6,7 @@ import { clockTime } from "@shared/console";
 import { messagePreview } from "@shared/files";
 import { api, errorText } from "../api";
 import { useEscape } from "../hooks/useEscape";
-import { formatDateSeparator } from "../lib/format";
+import { formatDateSeparator } from "@shared/format";
 import type { Clock, Message } from "../types";
 
 interface StarredDialogProps {

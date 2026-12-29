@@ -69,7 +69,7 @@ for the full "four apps" flow you need everything here.
 
 ### 2a. Node.js and pnpm (required for everything)
 
-- Install **Node.js 20+** from <https://nodejs.org>.
+- Install **Node.js 22.18+** from <https://nodejs.org>.
 - Enable **pnpm** (the package manager this repo uses):
 
   ```bash
@@ -97,14 +97,15 @@ Follow <https://v2.tauri.app/start/prerequisites/> for your OS. In short:
 
 ### 2d. Android tools (required only to build the mobile APKs)
 
-You do **not** need Android Studio. Install these and expose them to your shell:
+You do **not** need Android Studio, and none of this if you let GitHub build the app (see the
+end of section 7). Install these and expose them to your shell:
 
 - **JDK 17** (e.g. Eclipse Temurin 17). Set `JAVA_HOME` to it.
 - The **Android SDK command-line tools**, then install these packages (the **NDK
   and CMake are required** because the mobile database compiles native C++):
 
   ```bash
-  sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+  sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.30.5"
   ```
 
 - Set `ANDROID_HOME` to the SDK root and put `platform-tools` on your `PATH`.
@@ -211,18 +212,15 @@ pnpm dev:user-b
 
 `pnpm dev:setup` already provisioned mobile as **alpha** against the emulator
 relay address (`ws://10.0.2.2:9443`). With the relay running (`pnpm relay`) and an
-emulator started, in two terminals:
-
-```bash
-pnpm -C mobile start
-```
+emulator started:
 
 ```bash
 pnpm -C mobile android
 ```
 
-- The first starts the Metro bundler (leave it running); the second builds,
-  installs, and launches the debug app.
+- It makes the Android project, builds, installs and launches the debug app, and starts the
+  Metro bundler (leave it running). Later `pnpm -C mobile start` is enough, unless
+  `app.json`, `plugins/` or `modules/` changed.
 - On a **physical device over USB** instead of the emulator, provision with the
   device's relay address and forward the port so the phone can reach your PC's
   relay:
@@ -239,9 +237,8 @@ pnpm -C mobile android
 
 > **Mobile pnpm note.** `mobile/pnpm-workspace.yaml` sets `nodeLinker: hoisted`.
 > React Native's Gradle build needs a flat `node_modules`; do not switch back to
-> pnpm's isolated linker or the build breaks. If the Gradle wrapper is ever
-> missing, regenerate it from `mobile/android`:
-> `gradle wrapper --gradle-version 8.8 --distribution-type all`.
+> pnpm's isolated linker or the build breaks. `mobile/android` is not in the repository and
+> can be deleted at any time: every build makes it again.
 
 ### Doing it manually (without `dev:setup`)
 
@@ -399,6 +396,13 @@ pnpm build:all -- --user alpha # just Alpha's desktop + mobile
 > Mac, etc. The Android APKs build on any OS with the Android tools from section
 > 2d.
 
+### The phone app without Android tools
+
+GitHub builds the phone app after every push that changes it, **without any account inside**,
+because this repository is public. Open the page **Actions** of the repository, then the newest
+run of **Phone app**, and download `terminalchat.apk` at the bottom. After installing it, enter
+`setup` in the app and choose the setup file of the person this phone belongs to.
+
 ---
 
 ## 8. Install on the devices and verify
@@ -426,7 +430,7 @@ That's it - the two people can now message privately across all four devices.
 | `pnpm` not found | Run `corepack enable` (section 2a); open a new terminal. |
 | Desktop build fails on Windows with a blocked file | Smart App Control can block freshly built exes; re-run the build (it succeeds once local reputation is established) or disable SAC on the dev box. |
 | Desktop build fails on Linux about `webkit2gtk` | Install the `webkit2gtk-4.1` dev package (name varies by distro). |
-| Mobile build fails about NDK/CMake or SQLite C++ | Install `ndk;26.1.10909125` and `cmake;3.22.1` via `sdkmanager` (section 2d). |
+| Mobile build fails about NDK/CMake or SQLite C++ | Install `ndk;27.1.12297006` and `cmake;3.30.5` via `sdkmanager` (section 2d). |
 | Mobile Gradle can't find the RN plugin | Do not switch mobile off pnpm's `hoisted` linker; re-run `pnpm -C mobile install`. |
 | `adb` can't find a device | Check `adb devices`; enable USB debugging or start an emulator. |
 | The other person always shows **Offline** | Both apps must use the **same** `relayUrl`, and the relay must be running (`fly status` for cloud). |

@@ -1,5 +1,5 @@
 // Randomness helpers. `react-native-get-random-values` (imported first in
-// index.js) installs a spec-compliant `crypto.getRandomValues`, so this is a
+// index.ts) installs a spec-compliant `crypto.getRandomValues`, so this is a
 // cryptographically secure source on device.
 
 type WebCrypto = {getRandomValues<T extends ArrayBufferView>(array: T): T};

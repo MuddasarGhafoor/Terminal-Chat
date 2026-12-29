@@ -1,15 +1,18 @@
 // The settings: a page over the whole window, in sections.
 
 import { useEffect, useRef, useState } from "react";
-import { DatabaseBackup, Palette, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { DatabaseBackup, Files, Palette, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { useEscape } from "../hooks/useEscape";
-import type { Look, PanicKey } from "../types";
+import type { Look, Message, PanicKey } from "../types";
 import { SettingsAppearance } from "./SettingsAppearance";
 import { SettingsBackup } from "./SettingsBackup";
+import { SettingsFiles } from "./SettingsFiles";
 import { SettingsGeneral } from "./SettingsGeneral";
 import { SettingsPrivacy } from "./SettingsPrivacy";
 
 interface SettingsPageProps {
+  userName: string;
+  peerName: string;
   look: Look;
   autoLock: number;
   onLookChange: (look: Look) => void;
@@ -20,6 +23,9 @@ interface SettingsPageProps {
   onNotificationsChange: (enabled: boolean) => void;
   onStarred: () => void;
   onDeleteChat: () => void;
+  onShowFile: (message: Message) => void;
+  /** Close the settings and go to a message. */
+  onJump: (id: string) => void;
   /** A backup was read; the list on screen is out of date. */
   onRestored: () => void;
   /** A dialog is on top, so the Escape key is not for this page. */
@@ -31,7 +37,8 @@ const SECTIONS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "privacy", label: "Privacy", icon: ShieldCheck },
   { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "backup", label: "Backup", icon: DatabaseBackup },
+  { id: "files", label: "Files", icon: Files },
+  { id: "backup", label: "Backup & export", icon: DatabaseBackup },
 ] as const;
 
 type Section = (typeof SECTIONS)[number]["id"];
@@ -99,8 +106,22 @@ export function SettingsPage(props: SettingsPageProps) {
           {section === "appearance" && (
             <SettingsAppearance look={props.look} onChange={props.onLookChange} />
           )}
+          {section === "files" && (
+            <SettingsFiles
+              peerName={props.peerName}
+              clock={props.look.clock}
+              onShow={props.onShowFile}
+              onJump={props.onJump}
+            />
+          )}
           {section === "backup" && (
-            <SettingsBackup clock={props.look.clock} onRestored={props.onRestored} onBusy={setBusy} />
+            <SettingsBackup
+              userName={props.userName}
+              peerName={props.peerName}
+              clock={props.look.clock}
+              onRestored={props.onRestored}
+              onBusy={setBusy}
+            />
           )}
         </div>
       </div>

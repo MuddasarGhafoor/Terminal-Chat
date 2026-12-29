@@ -347,7 +347,7 @@ async fn store(sock: &mut Socket, expected: &[&str]) {
 #[tokio::test]
 async fn a_device_that_stays_away_is_forgotten() {
     let away = Duration::from_millis(600);
-    let url = boot_relay_with(Limits { forget_device_after: away, queue_per_user: 2 }).await;
+    let url = boot_relay_with(Limits { forget_device_after: away, queue_per_user: 2, ..Default::default() }).await;
     let mut alpha = connect_ready(&url, "alpha", "token-alpha", "alpha-1").await;
     let mut beta = connect_ready(&url, "beta", "token-beta", "beta-new").await;
     drop(connect_ready(&url, "beta", "token-beta", "beta-old").await);
@@ -371,7 +371,7 @@ async fn a_device_that_stays_away_is_forgotten() {
 #[tokio::test]
 async fn messages_wait_for_a_person_who_was_away_for_long() {
     let away = Duration::from_millis(200);
-    let url = boot_relay_with(Limits { forget_device_after: away, queue_per_user: 2 }).await;
+    let url = boot_relay_with(Limits { forget_device_after: away, queue_per_user: 2, ..Default::default() }).await;
     let mut alpha = connect_ready(&url, "alpha", "token-alpha", "alpha-1").await;
     drop(connect_ready(&url, "beta", "token-beta", "beta-1").await);
     assert!(accepts(&mut alpha, "m1").await);
@@ -396,4 +396,27 @@ async fn rejects_bad_token() {
     }).await;
     let err = recv_until(&mut client, |f| matches!(f, ServerFrame::Error { .. })).await;
     assert!(matches!(err, ServerFrame::Error { code, .. } if code == "auth_failed"));
+}
+
+#[tokio::test]
+async fn a_silent_connection_is_pinged() {
+    let url = boot_relay_with(Limits { ping_every: Duration::from_millis(50), ..Default::default() }).await;
+    let mut alpha = connect(&url).await;
+    send(
+        &mut alpha,
+        ClientFrame::Hello {
+            version: terminalchat_proto::PROTOCOL_VERSION,
+            username: "alpha".into(),
+            token: "token-alpha".into(),
+            device_id: "phone".into(),
+        },
+    )
+    .await;
+    let mut pings = 0;
+    while pings < 3 {
+        let message = tokio::time::timeout(Duration::from_secs(5), alpha.next()).await.expect("no ping");
+        if matches!(message.unwrap().unwrap(), WsMessage::Ping(_)) {
+            pings += 1;
+        }
+    }
 }

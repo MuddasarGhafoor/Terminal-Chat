@@ -3,44 +3,51 @@
 // They only say that there is a new message, never who wrote it or what it says.
 // Tapping one opens the app, which still asks for the password.
 
-import notifee, {AndroidImportance} from '@notifee/react-native';
+import * as Notifications from 'expo-notifications';
 
-const CHANNEL_ID = 'terminalchat-activity';
+const CHANNEL = 'messages';
+/** Always the same one, so there is never more than one. */
+const ID = 'new-message';
 
-let channelReady = false;
+let ready: Promise<void> | null = null;
 
-/** Request permission (Android 13+) and create the notification channel once. */
-export async function ensureNotificationSetup(): Promise<void> {
-  try {
-    await notifee.requestPermission();
-    await notifee.createChannel({
-      id: CHANNEL_ID,
-      name: 'Messages',
-      importance: AndroidImportance.DEFAULT,
+/** Ask for the permission (Android 13+) and create the notification channel once. */
+export function setUpNotifications(): Promise<void> {
+  ready ??= (async () => {
+    // Also while the app is on screen but the chat is locked.
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
     });
-    channelReady = true;
+    await Notifications.setNotificationChannelAsync(CHANNEL, {
+      name: 'Messages',
+      importance: Notifications.AndroidImportance.HIGH,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    });
+    await Notifications.requestPermissionsAsync();
+  })();
+  return ready;
+}
+
+/** Announce a new message. A failure must never break messaging. */
+export async function notifyNewMessage(): Promise<void> {
+  try {
+    await setUpNotifications();
+    await Notifications.scheduleNotificationAsync({
+      identifier: ID,
+      content: {title: 'TerminalChat', body: 'New message'},
+      trigger: {channelId: CHANNEL},
+    });
   } catch {
-    // A notification failure must never break messaging; we simply won't notify.
-    channelReady = false;
+    // The message is there anyway.
   }
 }
 
-/** Announce a new message. Swallows all failures. */
-export async function notifyNewMessage(): Promise<void> {
-  try {
-    if (!channelReady) {
-      await ensureNotificationSetup();
-    }
-    await notifee.displayNotification({
-      title: 'TerminalChat',
-      body: 'New message',
-      android: {
-        channelId: CHANNEL_ID,
-        smallIcon: 'ic_launcher',
-        pressAction: {id: 'default'},
-      },
-    });
-  } catch {
-    // ignored on purpose
-  }
+/** The chat is on screen, so there is nothing to announce any more. */
+export async function clearNotifications(): Promise<void> {
+  await Notifications.dismissNotificationAsync(ID).catch(() => undefined);
 }

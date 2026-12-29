@@ -38,6 +38,8 @@ presence, lock).
 | `ws_client.rs` | The relay WebSocket client: reconnect/backoff, fan-out/echo handling, receipts, storing acks. |
 | `device.rs` | The stable per-install device id used for store-and-forward. |
 | `control.rs` | Edits, deletions, reactions, pins and the announcements of files, which travel inside the encrypted content. |
+| `keys.rs` | The keys that change every day, and wrapping a message for every device. |
+| `pin.rs` | The PIN for a chat that is only locked. |
 | `files.rs` | Files on disk: sealing, checking, showing, saving and tidying up. |
 | `setup.rs` | First-run setup: creates both accounts or reads a setup file. |
 | `backup.rs` | The encrypted backup file. |
@@ -59,13 +61,14 @@ is drawn as lines or as bubbles by the same `MessageList.tsx` and
 `MessageBubble.tsx`; what differs is where you type: `TerminalInput.tsx` (the last
 line) or `Composer.tsx` (the message box). Both share `hooks/useComposer.ts` (text and
 code) and `hooks/useCommands.ts`, and the two consoles share `PromptLine.tsx`. What a line of the
-terminal view starts with is in `LineStart.tsx`. The look of each view is in `lib/looks.ts`. Around them:
+terminal view starts with is in `LineStart.tsx`. The look of each view is in `shared/looks.ts`. Around them:
 `TopBar.tsx` (peer presence + actions + search),
 `MessageMenu.tsx`, `PinnedBar.tsx`, `StarredDialog.tsx`, `SettingsPage.tsx` with
 one file per section and `SettingsGroup.tsx` for the boxes on them. The questions of the first run are in `hooks/useSetup.ts`, the
-made-up output of the busy terminal in `DecoyTerminal.tsx` and `lib/decoyFeed.ts`. Files are drawn by `FileMessage.tsx`
+made-up output of the busy terminal in `DecoyTerminal.tsx` and `shared/decoyFeed.ts`. Files are drawn by `FileMessage.tsx`
 (as text or with a preview) and `FileDialog.tsx`, added by `lib/sendFiles.ts` and moved
-between the two apps by `lib/transfers.ts`. The reply/emoji/link/formatting
+between the two apps by `shared/transfers.ts`. Voice messages are recorded in `Recorder.tsx`
+and played in `VoiceMessage.tsx`. The reply/emoji/link/formatting
 logic (`messageText`) and the words and commands of the terminal (`console`) are
 shared modules, imported via the `@shared` alias, so they are identical to mobile.
 

@@ -1,0 +1,91 @@
+# Builds the Android app WITHOUT any account, so no Android tools are needed on the laptop.
+# The app asks for a setup file when it starts. It is at the bottom of the run's page on GitHub,
+# under "Artifacts".
+#
+# This repository is public, and so is what is built here: never add accounts, keys or the
+# address of a relay. Private apps with an account inside are built with `pnpm build:all`.
+name: Phone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - mobile/**
+      - shared/**
+      - .github/workflows/phone-app.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-app
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # The kind of processor in almost every phone since 2017.
+      ARCH: arm64-v8a
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Make sure that there is no account inside
+        run: "! ls src/config/*.json 2>/dev/null"
+
+      - name: Make room for the build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/share/swift /usr/share/miniconda /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 8G /extra-memory
+          sudo chmod 600 /extra-memory
+          sudo mkswap /extra-memory
+          sudo swapon /extra-memory
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.21.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm prebuild
+
+      # The C++ code first and one library at a time, then the rest: both at once can need more
+      # memory than the machine has.
+      - name: Build
+        working-directory: mobile/android
+        run: |
+          build() {
+            ./gradlew "$@" --no-daemon "-PreactNativeArchitectures=$ARCH" \
+              -Pexpo.useLegacyPackaging=true "-Pkotlin.daemon.jvmargs=-Xmx3g"
+          }
+          build :app:mergeReleaseNativeLibs --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g"
+          build :app:assembleRelease --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+          cp app/build/outputs/apk/release/app-release.apk ../terminalchat.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: terminalchat.apk
+          path: mobile/terminalchat.apk
+          compression-level: 0
+          retention-days: 14

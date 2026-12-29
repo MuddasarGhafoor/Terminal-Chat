@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { THEMES, type Look, type PeerStatus, type PresenceState, type Theme } from "../types";
-import { formatLastSeen } from "../lib/format";
+import { formatLastSeen } from "@shared/format";
 
 /** Where the search is: the newest match is number 1. */
 export interface SearchPosition {

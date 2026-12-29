@@ -4,7 +4,7 @@
 //! Reconnects automatically with exponential backoff; a network failure
 //! never surfaces as anything worse than "peer offline" in the UI.
 //!
-//! Incoming ciphertext is decrypted with the conversation key, sealed with
+//! Incoming ciphertext is opened with the key of this device, sealed with
 //! the database key, stored, and only then acknowledged with `Stored` - the
 //! relay deletes its copy the moment that ack arrives.
 //!
@@ -36,10 +36,12 @@ use terminalchat_proto::{
 
 use crate::badge::{self, Unread};
 use crate::config::LoadedConfig;
-use crate::control;
+use crate::commands;
+use crate::control::{self, Control};
 use crate::crypto;
 use crate::db;
 use crate::files;
+use crate::keys::{self, Opened};
 use crate::notifications;
 use crate::state::{AppState, Session, WsHandle};
 
@@ -59,6 +61,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 const MAX_BACKOFF_SECS: u64 = 30;
+/// Every half hour, see whether it is time for a new key.
+const KEY_CHECK_PINGS: u32 = 60;
 
 #[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -251,6 +255,7 @@ async fn serve_connection(
     // next ping means the connection is dead although no error was reported.
     let mut awaiting_reply = false;
     let mut receipts = ReceiptTracker::default();
+    let mut pings: u32 = 0;
     loop {
         tokio::select! {
             outgoing = rx.recv() => {
@@ -298,6 +303,12 @@ async fn serve_connection(
                     .map_err(|e| format!("ping failed: {e}"))?;
                 if app.state::<AppState>().relay_full.lock().expect("state lock").is_some() {
                     offer_waiting(app);
+                }
+                pings += 1;
+                if pings % KEY_CHECK_PINGS == 0 {
+                    if let Ok(session) = app.state::<AppState>().current_session() {
+                        renew_keys(app, &session);
+                    }
                 }
             }
         }
@@ -508,16 +519,23 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
 
     let ws = state.ws_handle();
 
-    let decrypt = || -> Result<String, String> {
-        let nonce = crypto::b64_decode(&envelope.nonce).map_err(|e| e.to_string())?;
-        let ciphertext = crypto::b64_decode(&envelope.ciphertext).map_err(|e| e.to_string())?;
+    let opened = {
         let aad = crypto::transport_aad(&from, recipient, &envelope.id, envelope.sent_at);
-        let plaintext = crypto::aead_decrypt(&session.conv_key, &nonce, &ciphertext, &aad)
-            .map_err(|e| e.to_string())?;
-        String::from_utf8(plaintext).map_err(|_| "message is not valid UTF-8".into())
+        let store = session.db.lock().expect("db lock");
+        keys::open(&store, &session.conv_key, &envelope.nonce, &envelope.ciphertext, &aad)
     };
-
-    let content = match decrypt() {
+    let content = match opened {
+        Ok(Opened::Text(text)) => String::from_utf8(text).map_err(|_| "it is not valid UTF-8".to_string()),
+        Ok(Opened::NotForThisDevice) => {
+            ask_again(app, &session, &envelope.id);
+            if let Some(ws) = ws {
+                ws.send(ClientFrame::Stored { ids: vec![envelope.id] });
+            }
+            return;
+        }
+        Err(e) => Err(e.to_string()),
+    };
+    let content = match content {
         Ok(content) => content,
         Err(e) => {
             // Authentication failure means tampering or corruption. Purge a
@@ -531,47 +549,30 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
         }
     };
 
-    // Changes to a message are not something to read: they count as read as soon
-    // as they are stored, which also tells the sender they have arrived.
-    let is_control = control::is_control(&content);
-    let read_now = !is_echo && (is_control || state.is_reading());
-    // An echo is already accepted+delivered by the relay, so it is at least
-    // "sent"; its ticks are then upgraded by the same Delivered/Read receipts
-    // the relay broadcasts to all of the sender's devices.
-    let status = if is_echo { db::STATUS_SENT } else { db::STATUS_PENDING };
-
-    let stored = (|| {
-        let store = session.db.lock().expect("db lock");
-        let is_new = db::insert_message(
-            &store.conn,
-            &store.key,
-            &db::NewMessage {
-                id: &envelope.id,
-                sender: &from,
-                recipient,
-                content: &content,
-                created_at: envelope.sent_at,
-                status,
-                read_acked: is_echo || read_now,
-                needs_send: false,
-            },
-        )?;
-        // A message we have read before was sent again because our receipt got
-        // lost, so repeat the receipt.
-        let acknowledge = read_now || (!is_echo && db::is_read_acked(&store.conn, &envelope.id)?);
-        let shown_id = match control::parse(&content) {
-            Some(change) => change.target().to_string(),
-            None => envelope.id.clone(),
-        };
-        let shown = db::get_message(&store.conn, &store.key, &session.username, &shown_id)?;
-        Ok::<_, crate::error::AppError>((is_new, acknowledge, shown))
-    })();
-    let (is_new, acknowledge, shown) = match stored {
-        Ok(result) => result,
-        Err(e) => {
-            // Storage failed: do NOT ack; the relay will redeliver later.
-            warn!("failed to store incoming message {}: {e}", envelope.id);
-            return;
+    // What the apps say to each other is not kept, only what it brings.
+    let service = control::parse(&content).filter(|change| change.is_service());
+    let (stored, read) = match service {
+        None => match store_incoming(app, &session, is_echo, &envelope.id, &content, envelope.sent_at) {
+            Some(incoming) => (vec![envelope.id], incoming),
+            None => return,
+        },
+        Some(change) => {
+            let mut incoming = Incoming::default();
+            match change {
+                Control::Key { device, key } => learn_key(app, &session, &from, device, &key),
+                Control::AskAgain { target } => send_again(app, &session, target),
+                Control::Again { target, created_at, content } => {
+                    match store_incoming(app, &session, is_echo, target, content, created_at) {
+                        Some(again) => incoming = again,
+                        None => return,
+                    }
+                }
+                _ => {}
+            }
+            if !is_echo {
+                incoming.read.push(envelope.id.clone());
+            }
+            (vec![envelope.id], incoming)
         }
     };
 
@@ -580,22 +581,172 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
     // The read receipt goes first. If the connection breaks before the relay has
     // both, it delivers the message again, and that repeats the receipt.
     if let Some(ws) = &ws {
-        if acknowledge {
-            ws.send(ClientFrame::ReadAck { to: from, ids: vec![envelope.id.clone()] });
+        if !read.read.is_empty() {
+            ws.send(ClientFrame::ReadAck { to: from, ids: read.read.clone() });
         }
-        ws.send(ClientFrame::Stored { ids: vec![envelope.id] });
+        ws.send(ClientFrame::Stored { ids: stored });
     }
-    if !is_new {
+    show_incoming(app, &session, is_echo, read);
+}
+
+/// What a stored message leads to.
+#[derive(Default)]
+struct Incoming {
+    /// The ids of messages that need a read receipt.
+    read: Vec<String>,
+    /// What to show, when something is new. Of a change, that is the changed message.
+    shown: Option<db::MessageDto>,
+    is_new: bool,
+    is_change: bool,
+}
+
+/// Store a message or a change from another device. None when that failed; then the
+/// relay keeps it and delivers it again.
+fn store_incoming(
+    app: &AppHandle,
+    session: &Session,
+    is_echo: bool,
+    id: &str,
+    content: &str,
+    created_at: i64,
+) -> Option<Incoming> {
+    // Changes to a message are not something to read: they count as read as soon
+    // as they are stored, which also tells the sender they have arrived.
+    let is_change = control::is_control(content);
+    let read_now = !is_echo && (is_change || app.state::<AppState>().is_reading());
+    // An echo is already accepted+delivered by the relay, so it is at least
+    // "sent"; its ticks are then upgraded by the same Delivered/Read receipts
+    // the relay broadcasts to all of the sender's devices.
+    let status = if is_echo { db::STATUS_SENT } else { db::STATUS_PENDING };
+    let (me, peer) = (session.username.as_str(), session.peer_username.as_str());
+    let (sender, recipient) = if is_echo { (me, peer) } else { (peer, me) };
+
+    let stored = (|| {
+        let store = session.db.lock().expect("db lock");
+        let is_new = db::insert_message(
+            &store.conn,
+            &store.key,
+            &db::NewMessage {
+                id,
+                sender,
+                recipient,
+                content,
+                created_at,
+                status,
+                read_acked: is_echo || read_now,
+                needs_send: false,
+            },
+        )?;
+        // A message we have read before was sent again because our receipt got
+        // lost, so repeat the receipt.
+        let acknowledge = read_now || (!is_echo && db::is_read_acked(&store.conn, id)?);
+        let change = control::parse(content);
+        let shown_id = change.as_ref().map_or(id, |change| change.target());
+        let shown = db::get_message(&store.conn, &store.key, me, shown_id)?;
+        let read = if acknowledge { vec![id.to_string()] } else { Vec::new() };
+        Ok::<_, crate::error::AppError>(Incoming { read, shown, is_new, is_change })
+    })();
+    // Storage failed: do NOT acknowledge.
+    stored.inspect_err(|e| warn!("failed to store incoming message {id}: {e}")).ok()
+}
+
+/// Show what has arrived.
+fn show_incoming(app: &AppHandle, session: &Session, is_echo: bool, incoming: Incoming) {
+    if !incoming.is_new {
         return;
     }
-    if !is_echo && !is_control {
+    if !is_echo && !incoming.is_change {
         announce(app, Unread::Some(1));
     }
-    if let Some(shown) = shown {
+    if let Some(shown) = incoming.shown {
         if shown.deleted {
             files::remove(&session.files, &shown.id);
         }
-        let _ = app.emit(if is_control { EVT_UPDATED } else { EVT_MESSAGE }, shown);
+        let _ = app.emit(if incoming.is_change { EVT_UPDATED } else { EVT_MESSAGE }, shown);
+    }
+}
+
+// ---- Keys that change (see keys.rs) ----------------------------------------------
+
+/// Make a new key when it is time, and tell the other devices.
+fn renew_keys(app: &AppHandle, session: &Session) {
+    let renewed = {
+        let store = session.db.lock().expect("db lock");
+        db::tidy_service(&store.conn, None, now_ms()).and_then(|_| keys::renew(&store, now_ms()))
+    };
+    match renewed {
+        Ok(true) => announce_key(app, session),
+        Ok(false) => {}
+        Err(e) => warn!("cannot make a new key: {e}"),
+    }
+}
+
+fn announce_key(app: &AppHandle, session: &Session) {
+    let state = app.state::<AppState>();
+    let device = state.device_id();
+    let result = (|| {
+        let key = {
+            let store = session.db.lock().expect("db lock");
+            db::tidy_service(&store.conn, Some(&device), now_ms())?;
+            keys::announcement(&store)?
+        };
+        match key {
+            Some(key) => commands::send_control(&state, session, &control::encode_key(&device, &key)?),
+            None => Ok(()),
+        }
+    })();
+    if let Err(e) = result {
+        warn!("cannot announce the key of this device: {e}");
+    }
+}
+
+/// Another device has a new key. One that is new here has to hear about ours too.
+fn learn_key(app: &AppHandle, session: &Session, username: &str, device: &str, key: &keys::Announcement) {
+    if device == app.state::<AppState>().device_id() {
+        return;
+    }
+    let tell = {
+        let store = session.db.lock().expect("db lock");
+        keys::learn(&store, username, device, key)
+    };
+    match tell {
+        Ok(true) => announce_key(app, session),
+        Ok(false) => {}
+        Err(e) => warn!("ignoring the key of another device: {e}"),
+    }
+}
+
+/// A message was not sealed for this device. Whoever wrote it still has it.
+fn ask_again(app: &AppHandle, session: &Session, id: &str) {
+    let known = {
+        let store = session.db.lock().expect("db lock");
+        db::is_stored(&store.conn, id)
+    };
+    if matches!(known, Ok(false)) {
+        info!("asking for message {id} again");
+        if let Err(e) = commands::send_control(&app.state::<AppState>(), session, &control::encode_ask_again(id)) {
+            warn!("cannot ask for a message again: {e}");
+        }
+    }
+}
+
+/// Another device could not open a message. Answer when it is one of ours.
+fn send_again(app: &AppHandle, session: &Session, id: &str) {
+    let result = (|| {
+        let message = {
+            let store = session.db.lock().expect("db lock");
+            db::own_message(&store.conn, &store.key, &session.username, id)?
+        };
+        match message {
+            Some(m) => {
+                let content = control::encode_again(id, m.created_at, &m.content);
+                commands::send_control(&app.state::<AppState>(), session, &content)
+            }
+            None => Ok(()),
+        }
+    })();
+    if let Err(e) = result {
+        warn!("cannot send a message again: {e}");
     }
 }
 
@@ -620,6 +771,7 @@ pub fn go_ready(app: &AppHandle) {
     let Ok(session) = state.current_session() else { return };
     let Some(ws) = state.ws_handle().filter(WsHandle::is_connected) else { return };
     ws.send(ClientFrame::Ready);
+    renew_keys(app, &session);
 
     let relay_id = state.relay_id.lock().expect("state lock").clone();
     let unsent = (|| {
@@ -645,15 +797,18 @@ pub fn go_ready(app: &AppHandle) {
 /// Seal one message for the other person and hand it to the relay.
 pub fn send_envelope(session: &Session, ws: &WsHandle, id: String, content: &str, created_at: i64) {
     let aad = crypto::transport_aad(&session.username, &session.peer_username, &id, created_at);
-    match crypto::aead_encrypt(&session.conv_key, content.as_bytes(), &aad) {
+    let sealed = if matches!(control::parse(content), Some(Control::Key { .. })) {
+        // Public anyway, and for devices whose keys are not known yet.
+        crypto::aead_encrypt(&session.conv_key, content.as_bytes(), &aad)
+            .map(|(nonce, sealed)| (crypto::b64_encode(&nonce), crypto::b64_encode(&sealed)))
+    } else {
+        let store = session.db.lock().expect("db lock");
+        keys::seal(&store.conn, &session.conv_key, &session.peer_username, content.as_bytes(), &aad)
+    };
+    match sealed {
         Ok((nonce, ciphertext)) => ws.send(ClientFrame::Send {
             to: session.peer_username.clone(),
-            envelope: Envelope {
-                id,
-                nonce: crypto::b64_encode(&nonce),
-                ciphertext: crypto::b64_encode(&ciphertext),
-                sent_at: created_at,
-            },
+            envelope: Envelope { id, nonce, ciphertext, sent_at: created_at },
         }),
         Err(e) => warn!("cannot encrypt message {id}: {e}"),
     }

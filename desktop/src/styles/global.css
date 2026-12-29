@@ -1211,6 +1211,37 @@ kbd {
 :root:not([data-theme="light"]) audio {
   color-scheme: dark;
 }
+/* A voice message */
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 2px 0;
+}
+.voice__play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  background: rgba(127, 127, 127, 0.28);
+  border: none;
+  border-radius: 18px;
+}
+.voice__play:hover:not(:disabled) {
+  background: rgba(127, 127, 127, 0.45);
+}
+.voice__play:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.voice__bar {
+  flex: 1;
+}
+.voice .file__size {
+  white-space: nowrap;
+}
 :root[data-theme="light"] .file__frame {
   background: rgba(0, 0, 0, 0.1);
 }
@@ -1236,6 +1267,10 @@ kbd {
 }
 .file-line__name:hover {
   background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.file-line__playing {
+  color: var(--accent);
+  font-style: normal;
 }
 .file-line__size {
   color: var(--fg-dim);
@@ -1525,6 +1560,28 @@ kbd {
   height: 40px;
   cursor: pointer;
 }
+.recorder {
+  align-items: center;
+}
+.recorder__status {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.recorder__dot {
+  width: 10px;
+  height: 10px;
+  background: var(--danger);
+  border-radius: 5px;
+  animation: recorder-blink 1.2s ease-in-out infinite;
+}
+@keyframes recorder-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
 .composer__send:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -1721,10 +1778,10 @@ audio.media {
 .setting + .setting {
   border-top: 1px solid var(--line);
 }
-.setting > span:first-child {
+.setting > span:first-child:not(.setting__value) {
   font-weight: 600;
 }
-.setting input {
+.setting input[type="checkbox"] {
   flex-shrink: 0;
   width: 17px;
   height: 17px;
@@ -1738,6 +1795,26 @@ audio.media {
   border-radius: 7px;
   padding: 6px 8px;
   font: inherit;
+}
+
+.setting__value {
+  color: var(--fg-dim);
+}
+.setting__choices,
+.setting__ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* One of all files: its name can be long. */
+.file-entry {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file-entry .modal__link {
+  text-align: left;
 }
 
 .setting--stacked {
@@ -1848,6 +1925,9 @@ audio.media {
   gap: 12px;
   max-width: 560px;
   padding: 16px 18px;
+}
+.settings__form--last {
+  border-top: 1px solid var(--line);
 }
 .settings__form .modal__body,
 .settings__form .modal__error {
@@ -2406,6 +2486,21 @@ audio.media {
   color: var(--accent);
 }
 /* Everything begins where the messages begin. */
+.recorder-line__on {
+  color: var(--danger);
+}
+.recorder-line button {
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+.recorder-line button:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
 .line-input__output,
 .line-input__target,
 .line-input .code__bar {

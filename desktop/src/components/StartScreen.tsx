@@ -9,6 +9,7 @@ import {
   completeStart,
   parseStart,
   passwordPrompt,
+  pinPrompt,
   startHelp,
   startLines,
   startPrompt,
@@ -54,6 +55,8 @@ export function StartScreen({ bootstrap, decoy, onAuthenticated, onAccountReady 
   const [goal, setGoal] = useState<Goal | null>(null);
   /** The password that is being checked, as stars. */
   const [checking, setChecking] = useState<string | null>(null);
+  /** The chat was only locked, and the PIN opens it. */
+  const [pin, setPin] = useState(false);
   /** Seconds left after too many wrong passwords. */
   const [wait, setWait] = useState(0);
   const history = useRef<string[]>([]);
@@ -71,7 +74,7 @@ export function StartScreen({ bootstrap, decoy, onAuthenticated, onAccountReady 
   const { question } = setup;
   const busy = checking !== null || setup.working;
   const waiting = goal !== null && wait > 0;
-  const prompt = goal ? passwordPrompt(username) : (question?.prompt ?? startPrompt(username));
+  const prompt = goal ? (pin ? pinPrompt : passwordPrompt)(username) : (question?.prompt ?? startPrompt(username));
   /** A command is typed, and not an answer. */
   const free = !goal && !question;
   const secret = goal !== null || question?.secret === true;
@@ -89,14 +92,18 @@ export function StartScreen({ bootstrap, decoy, onAuthenticated, onAccountReady 
     return () => window.clearTimeout(timer);
   }, [canHide, hiding, busy, goal, input, lines]);
 
-  const checkWait = useCallback(async () => setWait(await api.loginWait().catch(() => 0)), []);
+  const checkState = useCallback(async () => {
+    const state = await api.loginState().catch(() => ({ wait: 0, pin: false }));
+    setWait(state.wait);
+    setPin(state.pin);
+  }, []);
 
   // Ask the backend every second instead of counting here: it has the clock.
   useEffect(() => {
     if (!waiting) return;
-    const timer = window.setInterval(() => void checkWait(), 1000);
+    const timer = window.setInterval(() => void checkState(), 1000);
     return () => window.clearInterval(timer);
-  }, [waiting, checkWait]);
+  }, [waiting, checkState]);
 
   useEffect(() => {
     if (!hiding && !busy && !waiting) fieldRef.current?.focus();
@@ -108,7 +115,7 @@ export function StartScreen({ bootstrap, decoy, onAuthenticated, onAccountReady 
   }, [lines, input, waiting]);
 
   const ask = async (next: Goal) => {
-    await checkWait();
+    await checkState();
     setGoal(next);
   };
 
@@ -161,7 +168,7 @@ export function StartScreen({ bootstrap, decoy, onAuthenticated, onAccountReady 
     try {
       onAuthenticated(await api.login(password), next);
     } catch (err) {
-      await checkWait();
+      await checkState();
       print("input", prompt + stars);
       print("error", errorText(err));
       setChecking(null);
@@ -245,7 +252,7 @@ export function StartScreen({ bootstrap, decoy, onAuthenticated, onAccountReady 
             onChange={setInput}
             onKeyDown={onKeyDown}
             fieldRef={fieldRef}
-            label={goal ? "Password" : (question?.label ?? "Command")}
+            label={goal ? (pin ? "PIN" : "Password") : (question?.label ?? "Command")}
             maxLength={free ? 200 : 400}
             secret={secret}
           />

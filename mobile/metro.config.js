@@ -1,27 +1,13 @@
-const path = require('path');
-const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
+const {join} = require('node:path');
+const {getDefaultConfig} = require('expo/metro-config');
 
-const projectRoot = __dirname;
-// The shared package lives outside the mobile project root, so Metro must watch
-// it and be allowed to resolve modules from the monorepo root.
-const sharedRoot = path.resolve(projectRoot, '..', 'shared');
-const monorepoRoot = path.resolve(projectRoot, '..');
+const config = getDefaultConfig(__dirname);
+const shared = join(__dirname, '..', 'shared');
 
-/**
- * @type {import('@react-native/metro-config').MetroConfig}
- */
-const config = {
-  watchFolders: [sharedRoot],
-  resolver: {
-    // Prefer the mobile project's node_modules, then fall back to the monorepo.
-    nodeModulesPaths: [
-      path.resolve(projectRoot, 'node_modules'),
-      path.resolve(monorepoRoot, 'node_modules'),
-    ],
-    extraNodeModules: {
-      '@shared': sharedRoot,
-    },
-  },
-};
+// The code that the desktop app uses too is outside of this folder. What it imports
+// comes from here.
+config.watchFolders = [...config.watchFolders, shared];
+config.resolver.nodeModulesPaths = [join(__dirname, 'node_modules')];
+config.resolver.extraNodeModules = {...config.resolver.extraNodeModules, '@shared': shared};
 
-module.exports = mergeConfig(getDefaultConfig(projectRoot), config);
+module.exports = config;

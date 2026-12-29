@@ -1,20 +1,25 @@
-// Device-local preferences (look, notification toggle, login attempts). These are stored in
-// AsyncStorage: non-secret, device-specific, and NEVER synchronized - exactly
-// like the desktop client (theme in the DB, notification toggle in a local
-// file). On mobile both live here.
+// What is kept on this phone outside the encrypted database: the look, the switches,
+// and wrong passwords. None of it is secret, and nothing is synchronized.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {lookFrom, type Look} from '@shared/types';
 
 import {uuidv4} from '../lib/rand';
 
-const THEME_KEY = 'tc:theme';
-const ACCENT_KEY = 'tc:accent';
-const TEXT_SIZE_KEY = 'tc:text-size';
-const LINE_STYLE_KEY = 'tc:line-style';
+const LOOK_KEY = 'tc:look';
+const OPTIONS_KEY = 'tc:options';
 const ATTEMPTS_KEY = 'tc:login-attempts';
-const NOTIFICATIONS_KEY = 'tc:notifications-enabled';
 const DEVICE_ID_KEY = 'tc:device-id';
+const SHARING_KEY = 'tc:sharing';
+
+async function read<T extends object>(key: string, fallback: T): Promise<T> {
+  try {
+    return {...fallback, ...JSON.parse((await AsyncStorage.getItem(key)) ?? '{}')};
+  } catch {
+    return fallback;
+  }
+}
+
+const write = (key: string, value: object) => AsyncStorage.setItem(key, JSON.stringify(value));
 
 /**
  * This install's stable device id, created and persisted on first run. The
@@ -23,64 +28,60 @@ const DEVICE_ID_KEY = 'tc:device-id';
  */
 export async function loadOrCreateDeviceId(): Promise<string> {
   const existing = await AsyncStorage.getItem(DEVICE_ID_KEY);
-  if (existing && existing.trim() !== '') {
-    return existing;
-  }
+  if (existing?.trim()) return existing;
   const id = uuidv4();
   await AsyncStorage.setItem(DEVICE_ID_KEY, id);
   return id;
 }
 
-export async function loadLook(): Promise<Look> {
-  const [theme, accent, textSize, lineStyle] = await AsyncStorage.multiGet([
-    THEME_KEY,
-    ACCENT_KEY,
-    TEXT_SIZE_KEY,
-    LINE_STYLE_KEY,
-  ]);
-  return lookFrom({
-    theme: theme[1],
-    accent: accent[1],
-    textSize: textSize[1],
-    lineStyle: lineStyle[1],
-  });
+/** The saved look, see shared/looks.ts. */
+export const loadLook = () => read<Record<string, string>>(LOOK_KEY, {});
+export const saveLook = (look: Record<string, string>) => write(LOOK_KEY, look);
+
+/** The switches in the settings that belong to this phone. */
+export interface Options {
+  notifications: boolean;
+  /** Stay connected while the app is not on screen. */
+  background: boolean;
+  /** Keep the app out of screenshots and the list of recent apps. */
+  hideScreen: boolean;
+  /** Begin with made-up console output instead of the start screen. */
+  decoyTerminal: boolean;
+  /** Lock the chat when the app was away for so many minutes. */
+  lockAfterMinutes: number;
+  /** A backup every night into this folder; null when it is switched off. */
+  backupFolder: string | null;
+  /** The day of the newest automatic backup, and when it was made. */
+  backupDay: string | null;
+  backupAt: number | null;
 }
 
-export async function saveLook(look: Look): Promise<void> {
-  await AsyncStorage.multiSet([
-    [THEME_KEY, look.theme],
-    [ACCENT_KEY, look.accent],
-    [TEXT_SIZE_KEY, look.textSize],
-    [LINE_STYLE_KEY, look.lineStyle],
-  ]);
-}
+export const DEFAULT_OPTIONS: Options = {
+  notifications: true,
+  background: true,
+  hideScreen: true,
+  decoyTerminal: false,
+  lockAfterMinutes: 1,
+  backupFolder: null,
+  backupDay: null,
+  backupAt: null,
+};
+
+export const loadOptions = () => read(OPTIONS_KEY, DEFAULT_OPTIONS);
+export const saveOptions = (options: Options) => write(OPTIONS_KEY, options);
 
 /** Wrong passwords in a row, and when the next one can be tried. */
 export interface Attempts {
   failures: number;
   /** ms since epoch */
   blockedUntil: number;
+  /** Wrong PINs in a row. */
+  pins: number;
 }
 
-export async function loadAttempts(): Promise<Attempts> {
-  try {
-    const saved = JSON.parse((await AsyncStorage.getItem(ATTEMPTS_KEY)) ?? '{}');
-    return {failures: Number(saved.failures) || 0, blockedUntil: Number(saved.blockedUntil) || 0};
-  } catch {
-    return {failures: 0, blockedUntil: 0};
-  }
-}
+export const loadAttempts = () => read<Attempts>(ATTEMPTS_KEY, {failures: 0, blockedUntil: 0, pins: 0});
+export const saveAttempts = (attempts: Attempts) => write(ATTEMPTS_KEY, attempts);
 
-export async function saveAttempts(attempts: Attempts): Promise<void> {
-  await AsyncStorage.setItem(ATTEMPTS_KEY, JSON.stringify(attempts));
-}
-
-/** Notifications default to enabled (matches desktop). */
-export async function loadNotificationsEnabled(): Promise<boolean> {
-  const value = await AsyncStorage.getItem(NOTIFICATIONS_KEY);
-  return value === null ? true : value === 'true';
-}
-
-export async function saveNotificationsEnabled(enabled: boolean): Promise<void> {
-  await AsyncStorage.setItem(NOTIFICATIONS_KEY, enabled ? 'true' : 'false');
-}
+/** Messages with a live location that this phone shares. Only their ids. */
+export const loadSharing = async () => Object.keys(await read<Record<string, true>>(SHARING_KEY, {}));
+export const saveSharing = (ids: string[]) => write(SHARING_KEY, Object.fromEntries(ids.map(id => [id, true])));

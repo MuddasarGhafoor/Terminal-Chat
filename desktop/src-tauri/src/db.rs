@@ -23,6 +23,8 @@ use crate::control::{self, Control, FileHeader};
 use crate::crypto;
 use crate::error::{AppError, AppResult};
 use crate::files;
+use crate::keys;
+use crate::pin;
 
 /// Message status progression for OUTGOING messages.
 /// 0 = pending (not yet accepted by relay)
@@ -45,6 +47,10 @@ const DELETED_HERE: i64 = 2;
 /// `messages.kind` values: a message people see, or a change to one.
 const KIND_TEXT: i64 = 0;
 const KIND_CONTROL: i64 = 1;
+/// What this app tells the others about its keys. Only kept until it has arrived.
+const KIND_SERVICE: i64 = 2;
+/// Whoever has not been there for this long will ask by themselves.
+const KEEP_SERVICE_MS: i64 = 40 * 24 * 60 * 60 * 1000;
 
 /// `messages.file_state` values, for messages that announce a file. Whether its
 /// contents are on this device is a column of its own, `file_here`.
@@ -205,6 +211,7 @@ fn open_raw(path: &Path) -> AppResult<Connection> {
     conn.pragma_update(None, "secure_delete", "ON")?;
     conn.pragma_update(None, "synchronous", "FULL")?;
     conn.execute_batch(SCHEMA)?;
+    conn.execute_batch(keys::SCHEMA)?;
     add_missing_columns(&conn)?;
     Ok(conn)
 }
@@ -350,6 +357,8 @@ pub fn change_key(store: &mut Store, new_key: Zeroizing<[u8; 32]>, salt: &str) -
             update.execute(params![content, reactions, id])?;
         }
     }
+    keys::reseal(&tx, &store.key, &new_key)?;
+    pin::reseal(&tx, &store.key, &new_key)?;
     set_setting(&tx, KEY_SALT_SETTING, salt)?;
     tx.commit()?;
     store.key = new_key;
@@ -378,8 +387,13 @@ fn stored_size(content: &str) -> Option<i64> {
 /// the history.
 pub fn insert_message(conn: &Connection, db_key: &[u8; 32], m: &NewMessage<'_>) -> AppResult<bool> {
     let blob = seal(db_key, m.id, m.content)?;
-    let kind = if control::is_control(m.content) { KIND_CONTROL } else { KIND_TEXT };
-    let target = control::parse(m.content).map(|c| c.target().to_string());
+    let change = control::parse(m.content);
+    let kind = match &change {
+        Some(change) if change.is_service() => KIND_SERVICE,
+        _ if control::is_control(m.content) => KIND_CONTROL,
+        _ => KIND_TEXT,
+    };
+    let target = change.map(|c| c.target().to_string());
     let file_size = stored_size(m.content);
     let inserted = conn.execute(
         "INSERT OR IGNORE INTO messages(id, conversation_id, sender, recipient, content,
@@ -406,10 +420,10 @@ pub fn insert_message(conn: &Connection, db_key: &[u8; 32], m: &NewMessage<'_>) 
     if inserted == 0 {
         return Ok(false);
     }
-    if kind == KIND_CONTROL {
-        apply_control(conn, db_key, m.sender, m.created_at, m.content)?;
-    } else {
-        apply_waiting_controls(conn, db_key, m.id)?;
+    match kind {
+        KIND_CONTROL => apply_control(conn, db_key, m.sender, m.created_at, m.content)?,
+        KIND_TEXT => apply_waiting_controls(conn, db_key, m.id)?,
+        _ => {}
     }
     Ok(true)
 }
@@ -480,6 +494,7 @@ fn apply_control(
                 params![if arrived { FILE_ARRIVED } else { FILE_GONE }, target, sender, FILE_ARRIVED],
             )?;
         }
+        Some(Control::Key { .. } | Control::AskAgain { .. } | Control::Again { .. }) => {}
         None => warn!("ignoring a change this version does not know"),
     }
     Ok(())
@@ -546,6 +561,18 @@ pub fn wanted_files(conn: &Connection, local_username: &str) -> AppResult<Vec<(S
         .collect::<Result<_, _>>()?)
 }
 
+/// The messages that announce a file, the newest first.
+pub fn list_files(conn: &Connection, db_key: &[u8; 32], local_username: &str) -> AppResult<Vec<MessageDto>> {
+    let rows: Vec<RawRow> = conn
+        .prepare(&format!(
+            "SELECT {DTO_COLUMNS} FROM messages WHERE file_size IS NOT NULL AND kind = 0 AND deleted = 0
+             ORDER BY created_at DESC, id DESC"
+        ))?
+        .query_map([], RawRow::read)?
+        .collect::<Result<_, _>>()?;
+    Ok(rows.into_iter().filter_map(|r| r.open(db_key, local_username)).collect())
+}
+
 /// Every message that announces a file, and whether that is supposed to be here.
 pub fn all_files(conn: &Connection) -> AppResult<Vec<(String, bool)>> {
     Ok(conn
@@ -558,6 +585,17 @@ pub fn set_file_here(conn: &Connection, id: &str, here: bool) -> AppResult<()> {
     conn.execute(
         "UPDATE messages SET file_here = ?1 WHERE id = ?2 AND file_size IS NOT NULL",
         params![here, id],
+    )?;
+    Ok(())
+}
+
+/// The person removed a file from this device. One from the other person can be fetched
+/// again, with a click.
+pub fn file_removed(conn: &Connection, local_username: &str, id: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE messages SET file_here = 0, file_state = CASE WHEN recipient = ?1 THEN ?2 ELSE file_state END
+         WHERE id = ?3 AND file_size IS NOT NULL",
+        params![local_username, FILE_HOLD, id],
     )?;
     Ok(())
 }
@@ -800,10 +838,37 @@ pub fn unsent(
     Ok(result)
 }
 
+/// One of our own messages or changes, for a device that could not open it.
+pub fn own_message(conn: &Connection, db_key: &[u8; 32], local_username: &str, id: &str) -> AppResult<Option<Outgoing>> {
+    let row: Option<(Vec<u8>, i64)> = conn
+        .query_row(
+            "SELECT content, created_at FROM messages WHERE id = ?1 AND sender = ?2 AND kind <> 2 AND deleted = 0",
+            params![id, local_username],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    row.map(|(blob, created_at)| Ok(Outgoing { id: id.to_string(), content: unseal(db_key, id, &blob)?, created_at }))
+        .transpose()
+}
+
+pub fn is_stored(conn: &Connection, id: &str) -> AppResult<bool> {
+    Ok(conn.query_row("SELECT COUNT(*) > 0 FROM messages WHERE id = ?1", params![id], |r| r.get(0))?)
+}
+
+/// Remove what was only for the other apps and has arrived. `replaced` is a device
+/// whose older announcements are no longer needed either.
+pub fn tidy_service(conn: &Connection, replaced: Option<&str>, now: i64) -> AppResult<()> {
+    conn.execute(
+        "DELETE FROM messages WHERE kind = 2 AND (status = ?1 OR created_at < ?2 OR target_id = ?3)",
+        params![STATUS_READ, now - KEEP_SERVICE_MS, replaced],
+    )?;
+    Ok(())
+}
+
 /// How many messages and changes still have to be handed to the relay.
 pub fn unsent_count(conn: &Connection, local_username: &str) -> AppResult<i64> {
     Ok(conn.query_row(
-        "SELECT COUNT(*) FROM messages WHERE sender = ?1 AND needs_send = 1 AND deleted = 0",
+        "SELECT COUNT(*) FROM messages WHERE sender = ?1 AND needs_send = 1 AND deleted = 0 AND kind <> 2",
         params![local_username],
         |r| r.get(0),
     )?)
@@ -992,7 +1057,7 @@ pub fn mark_read_acked(conn: &Connection, ids: &[String]) -> AppResult<()> {
 
 /// Delete the entire local conversation (secure_delete=ON overwrites pages).
 pub fn delete_all_messages(conn: &Connection) -> AppResult<()> {
-    conn.execute("DELETE FROM messages", [])?;
+    conn.execute("DELETE FROM messages WHERE kind <> 2", [])?;
     // Reclaim and overwrite freed space.
     conn.execute_batch("VACUUM;")?;
     Ok(())
@@ -1283,7 +1348,7 @@ mod tests {
     fn files_wait_until_they_are_here_or_gone() {
         let (dir, mut conn) = open_test("files");
         let file = |size: u64| {
-            let header = FileHeader { key: "a2V5".into(), size, width: None, height: None };
+            let header = FileHeader { key: "a2V5".into(), size, width: None, height: None, voice: None };
             control::encode_file(None, &header, "photo.jpg").unwrap()
         };
         let wanted = |conn: &Connection| -> Vec<String> {
@@ -1308,6 +1373,15 @@ mod tests {
         add(&conn, "f2", "beta", &control::encode_file_state("mine", true), 6);
         add(&conn, "f3", "beta", &control::encode_file_state("mine", false), 7);
         assert_eq!(get(&conn, "mine").file_state, FILE_ARRIVED);
+
+        // Removed from this device, it comes back only after a click.
+        add(&conn, "f4", "alpha", &control::encode_file_state("small", true), 8);
+        file_removed(&conn, "alpha", "small").unwrap();
+        file_removed(&conn, "alpha", "mine").unwrap();
+        assert!(!get(&conn, "small").file_here && get(&conn, "small").file_state == FILE_HOLD);
+        assert_eq!(get(&conn, "mine").file_state, FILE_ARRIVED);
+        set_file_state(&conn, "small", FILE_GO).unwrap();
+        assert!(wanted(&conn).contains(&"small".to_string()));
 
         // From a backup it does not start by itself.
         let saved = export_messages(&conn, &KEY).unwrap();

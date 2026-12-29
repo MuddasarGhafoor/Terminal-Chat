@@ -11,58 +11,56 @@
 //  * AES-256-GCM with a fresh random 96-bit nonce; ciphertext includes the tag.
 //  * Transport AAD = "sender|recipient|id|sent_at"; at-rest AAD = message id.
 //
-// X25519 / HKDF / AES-GCM come from the audited @noble libraries and run in pure
-// JS. Argon2id needs a native module (see the interop note on `deriveKey32`).
+// Argon2id and AES-GCM are native (OpenSSL, through react-native-quick-crypto).
+// X25519 and HKDF come from the audited @noble libraries.
 
-import {gcm} from '@noble/ciphers/aes';
 import {x25519} from '@noble/curves/ed25519';
 import {hkdf} from '@noble/hashes/hkdf';
 import {sha256} from '@noble/hashes/sha256';
-import argon2 from 'react-native-argon2';
+import {argon2, createCipheriv, createDecipheriv} from 'react-native-quick-crypto';
 
-import {
-  base64ToBytes,
-  bytesToBase64,
-  hexToBytes,
-  utf8ToBytes,
-} from '../lib/encoding';
+import {base64ToBytes, concatBytes, utf8ToBytes} from '../lib/encoding';
 import {randomBytes} from '../lib/rand';
-import type {IdentityFile} from './config';
+import type {IdentityFile} from './account';
 
 /** Domain-separation salt for the conversation-key HKDF (matches crypto.rs). */
 const E2E_HKDF_SALT = utf8ToBytes('terminalchat-e2e-v1');
 
 /** Argon2id parameters - MUST match keytool / crypto.rs. */
-const ARGON2_MEMORY_KIB = 64 * 1024;
-const ARGON2_ITERATIONS = 3;
-const ARGON2_PARALLELISM = 1;
-const ARGON2_HASH_LENGTH = 32;
+const ARGON2 = {memory: 64 * 1024, passes: 3, parallelism: 1, tagLength: 32};
 
-/**
- * Derive a 256-bit key from a password and a raw salt with Argon2id.
- *
- * INTEROP (desktop parity): the desktop derives keys as `Argon2id(password_utf8,
- * RAW salt bytes)` where the salt is the 16 raw bytes decoded from `keySalt` /
- * `dbSalt`. We pass the salt to the native module as its standard-base64 string,
- * and the native side base64-decodes it back to those raw bytes before hashing
- * (see patches/react-native-argon2.patch - the stock module hashes the base64
- * characters' UTF-8 bytes, which would NOT match the desktop). With the patch the
- * mobile Argon2id is byte-identical to keytool/crypto.rs, so a desktop-provisioned
- * identity decrypts here and vice versa.
- */
-export async function deriveKey32(password: string, salt: Uint8Array): Promise<Uint8Array> {
-  const result = await argon2(password, bytesToBase64(salt), {
-    iterations: ARGON2_ITERATIONS,
-    memory: ARGON2_MEMORY_KIB,
-    parallelism: ARGON2_PARALLELISM,
-    hashLength: ARGON2_HASH_LENGTH,
-    mode: 'argon2id',
+export const NONCE = 12;
+const TAG = 16;
+const NO_AAD = new Uint8Array(0);
+
+/** Derive a 256-bit key from a password and a raw salt with Argon2id. */
+export function deriveKey32(password: string, salt: Uint8Array): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    argon2('argon2id', {...ARGON2, message: utf8ToBytes(password), nonce: salt}, (err, key) => {
+      if (err) reject(err);
+      else if (key.length !== 32) reject(new Error('argon2 returned an unexpected key length'));
+      else resolve(new Uint8Array(key));
+    });
   });
-  const key = hexToBytes(result.rawHash);
-  if (key.length !== 32) {
-    throw new Error('argon2 returned an unexpected key length');
-  }
-  return key;
+}
+
+/** AES-256-GCM seal; the tag is at the end. */
+export function gcmSeal(key: Uint8Array, nonce: Uint8Array, text: Uint8Array, aad: Uint8Array = NO_AAD): Uint8Array {
+  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+  if (aad.length) cipher.setAAD(aad as never);
+  const sealed = cipher.update(text) as Uint8Array;
+  return concatBytes(sealed, cipher.final() as Uint8Array, cipher.getAuthTag());
+}
+
+/** AES-256-GCM open. Throws on any tampering / wrong key / wrong AAD. */
+export function gcmOpen(key: Uint8Array, nonce: Uint8Array, sealed: Uint8Array, aad: Uint8Array = NO_AAD): Uint8Array {
+  if (nonce.length !== NONCE) throw new Error('invalid nonce length');
+  if (sealed.length < TAG) throw new Error('the sealed text is too short');
+  const decipher = createDecipheriv('aes-256-gcm', key, nonce);
+  if (aad.length) decipher.setAAD(aad as never);
+  decipher.setAuthTag(sealed.slice(sealed.length - TAG) as never);
+  const text = decipher.update(sealed.slice(0, sealed.length - TAG)) as Uint8Array;
+  return concatBytes(text, decipher.final() as Uint8Array);
 }
 
 /** AES-256-GCM seal with a fresh random 96-bit nonce. Returns nonce + ciphertext. */
@@ -71,23 +69,20 @@ export function aeadEncrypt(
   plaintext: Uint8Array,
   aad: Uint8Array,
 ): {nonce: Uint8Array; ciphertext: Uint8Array} {
-  const nonce = randomBytes(12);
-  const ciphertext = gcm(key, nonce, aad).encrypt(plaintext);
-  return {nonce, ciphertext};
+  const nonce = randomBytes(NONCE);
+  return {nonce, ciphertext: gcmSeal(key, nonce, plaintext, aad)};
 }
 
-/** AES-256-GCM open. Throws on any tampering / wrong key / wrong AAD. */
-export function aeadDecrypt(
-  key: Uint8Array,
-  nonce: Uint8Array,
-  ciphertext: Uint8Array,
-  aad: Uint8Array,
-): Uint8Array {
-  if (nonce.length !== 12) {
-    throw new Error('invalid nonce length');
-  }
-  return gcm(key, nonce, aad).decrypt(ciphertext);
+export const aeadDecrypt = gcmOpen;
+
+/** The same in one piece: the nonce, then the sealed text. */
+export function sealBlob(key: Uint8Array, plaintext: Uint8Array, aad: Uint8Array): Uint8Array {
+  const {nonce, ciphertext} = aeadEncrypt(key, plaintext, aad);
+  return concatBytes(nonce, ciphertext);
 }
+
+export const openBlob = (key: Uint8Array, blob: Uint8Array, aad: Uint8Array): Uint8Array =>
+  gcmOpen(key, blob.slice(0, NONCE), blob.slice(NONCE), aad);
 
 /**
  * Derive the symmetric conversation key shared by the two users:
@@ -115,16 +110,11 @@ export function conversationKey(
  * Decrypt the local user's X25519 private key with their password. Any failure
  * (wrong password or tampered material) throws, collapsing to "auth failed".
  */
-export async function decryptIdentity(
-  identity: IdentityFile,
-  password: string,
-): Promise<Uint8Array> {
-  const keySalt = base64ToBytes(identity.keySalt);
-  const kek = await deriveKey32(password, keySalt);
+export async function decryptIdentity(identity: IdentityFile, password: string): Promise<Uint8Array> {
+  const kek = await deriveKey32(password, base64ToBytes(identity.keySalt));
   const nonce = base64ToBytes(identity.encryptedPrivateKey.nonce);
   const ciphertext = base64ToBytes(identity.encryptedPrivateKey.ciphertext);
-  const aad = utf8ToBytes(identity.username);
-  const secret = aeadDecrypt(kek, nonce, ciphertext, aad);
+  const secret = gcmOpen(kek, nonce, ciphertext, utf8ToBytes(identity.username));
   if (secret.length !== 32) {
     throw new Error('decrypted identity key has the wrong length');
   }
@@ -132,16 +122,19 @@ export async function decryptIdentity(
 }
 
 /** Associated data binding a transport ciphertext to its context. */
-export function transportAad(
-  sender: string,
-  recipient: string,
-  id: string,
-  sentAt: number,
-): Uint8Array {
+export function transportAad(sender: string, recipient: string, id: string, sentAt: number): Uint8Array {
   return utf8ToBytes(`${sender}|${recipient}|${id}|${sentAt}`);
 }
 
+/** Binds a signal to who says it to whom. */
+export const signalAad = (from: string, to: string): Uint8Array => utf8ToBytes(`signal|${from}|${to}`);
+
 /** Associated data binding a stored ciphertext to its message id. */
-export function dbAad(id: string): Uint8Array {
-  return utf8ToBytes(id);
+export const dbAad = (id: string): Uint8Array => utf8ToBytes(id);
+
+/** The nonce of a block of a file is its number, so a file needs a key of its own. */
+export function blockNonce(index: number): Uint8Array {
+  const nonce = new Uint8Array(NONCE);
+  new DataView(nonce.buffer).setUint32(NONCE - 4, index);
+  return nonce;
 }

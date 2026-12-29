@@ -7,7 +7,7 @@ edit?"** It complements the concept docs ([architecture](architecture.md),
 the action docs ([setup](setup.md), [commands](commands.md)).
 
 > One-line mental model: **`shared/` + `proto/` define the wire protocol; the
-> desktop (Rust+React) and mobile (React Native) clients each implement it; the
+> desktop (Rust+React) and mobile (Expo) clients each implement it; the
 > `relay-server/` just forwards ciphertext; `provision/` mints the two users;
 > `scripts/` glues it all into one build.**
 
@@ -27,7 +27,7 @@ terminal-chat/
 ├── .env.example           # optional env template (safe to commit)
 │
 ├── desktop/               # ← the desktop app (Tauri: Rust backend + React frontend)
-├── mobile/                # ← the mobile app (React Native, Android)
+├── mobile/                # ← the mobile app (Expo, Android)
 ├── relay-server/          # ← the zero-knowledge relay (Rust)
 ├── keytool/               # ← CLI that generates the two users' credentials (Rust)
 ├── provision/             # ← creates the two users; used by keytool and the desktop first-run setup (Rust)
@@ -100,45 +100,55 @@ desktop/
 - **How the start screen or the chat looks or behaves (UI):** `desktop/src/` - `components/` + `App.tsx`. Nothing here touches the network or keys directly; it all goes through `api.ts`.
 - **What the backend can do (a new IPC action):** add a command in `commands.rs`, register it in the `invoke_handler!` list in `lib.rs`, then call it from `api.ts`.
 - **Relay/connection behavior (reconnect, framing, presence):** `ws_client.rs`.
-- **Crypto or DB format:** `crypto.rs` / `db.rs` - **must stay byte-compatible with mobile's `core/crypto.ts` / `core/db.ts`** or the two clients stop interoperating.
+- **Crypto or DB format:** `crypto.rs` / `keys.rs` / `db.rs` - **must stay byte-compatible with mobile's `core/crypto.ts` / `core/keys.ts` / `core/db.ts`** or the two clients stop interoperating.
 - **Window size, app name, icon, bundle identifier:** `tauri.conf.json`.
 
 ---
 
 ## Mobile app - `mobile/`
 
-A React Native (Android) app. Because it can't run the desktop's Rust backend, it
+An Expo (React Native, Android) app. Because it can't run the desktop's Rust backend, it
 re-implements the same primitives in TypeScript under `core/`, with parameters
 that match the desktop **exactly**.
 
 ```
 mobile/
-├── package.json           # mobile scripts: android, start, build:android, typecheck, lint
-├── index.js               # entry: crypto polyfill, then App
-├── patches/               # react-native-argon2 salt patch (keeps Argon2id identical to desktop)
-├── android/               # Gradle project (Kotlin, manifest, adaptive icon, debug.keystore)
+├── package.json           # scripts: android, start, build:android, typecheck, lint, test
+├── index.ts               # entry: polyfills, then App
+├── app.json               # name, icon, permissions, Expo plugins
+├── plugins/android.js     # what app.json has no setting for
+├── modules/               # our own native part (Kotlin): stays connected in the background
+├── android/               # made from the three above by every build - NOT in the repository
+├── test/                  # tests of core/, run on the computer
 └── src/
-    ├── App.tsx            #   start screen or chat
-    ├── config/            #   app.config.json + identity.json (PROVISIONED in at build time)
+    ├── App.tsx            #   start screen or chat, locking
+    ├── config/            #   app.config.json + identity.json (PROVISIONED in for private builds)
     ├── core/              #   the "backend", in TypeScript:
-    │   ├── session.ts     #     the heart: ties config/crypto/db/relay/notifications together
-    │   ├── config.ts      #     loads the bundled config
-    │   ├── crypto.ts      #     @noble/* + native Argon2id - mirrors desktop crypto.rs
+    │   ├── api.ts         #     all the screens can ask for, same names as desktop/src/api.ts
+    │   ├── account.ts     #     whose phone this is: built in, or from a setup file
+    │   ├── crypto.ts      #     mirrors desktop crypto.rs
+    │   ├── keys.ts        #     keys that change - mirrors keys.rs
+    │   ├── unlock.ts      #     PIN and fingerprint
     │   ├── db.ts          #     op-sqlite, same schema + sealing as desktop db.rs
-    │   ├── relay.ts       #     relay WebSocket client - mirrors ws_client.rs
-    │   ├── notifications.ts#     content-free local notifications
-    │   ├── attempts.ts    #     waiting times after wrong passwords
-    │   └── prefs.ts       #     local device prefs (look, notify)
-    ├── components/        #   StartScreen, Chat, TerminalInput, TopBar, MessageList, … (mirror desktop)
-    ├── lib/               #   encoding, rand, format, emojiData, useComposer
-    ├── theme/             #   colors ported 1:1 from the desktop stylesheet
-    └── types/             #   types
+    │   ├── relay.ts       #     the socket to the relay
+    │   ├── exchange.ts    #     messages, ticks, presence - mirrors ws_client.rs
+    │   ├── files.ts       #     files on disk - mirrors files.rs
+    │   ├── backup.ts      #     backups by hand and automatic, same files as the desktop
+    │   ├── background.ts  #     switches the service in modules/ on and off
+    │   ├── screen.ts      #     hides the app from screenshots
+    │   ├── notifications.ts #   content-free local notifications
+    │   ├── attempts.ts    #     waiting times after wrong passwords and PINs
+    │   └── prefs.ts       #     settings of this phone
+    ├── components/        #   StartScreen, Chat, MessageList, SettingsPage, … (mirror desktop)
+    ├── lib/               #   files, voice, location, direct connections, hooks
+    └── theme/             #   the colors of the desktop
 ```
 
 **Where do I change…**
 - **Mobile UI:** `mobile/src/components/` + `App.tsx`.
 - **The start lines and commands:** `shared/console.ts`, for both apps.
-- **Connection/crypto/DB:** `core/relay.ts` / `core/crypto.ts` / `core/db.ts` - keep parity with the desktop equivalents.
+- **Permissions, icon, name:** `app.json`, then `pnpm -C mobile prebuild`. Never edit `android/`.
+- **Connection/crypto/DB:** `core/exchange.ts` / `core/crypto.ts` / `core/keys.ts` / `core/db.ts` - keep parity with the desktop equivalents.
 - **Which user an APK is:** you don't edit `src/config/` by hand - `scripts/provision-mobile.mjs` (and `build:all`) copy the right `config/<user>/*` in.
 
 > **Never switch mobile off pnpm's `hoisted` linker** (`mobile/pnpm-workspace.yaml`) - RN's Gradle build needs a flat `node_modules`.
@@ -156,6 +166,12 @@ shared/            # TypeScript, imported by BOTH desktop (@shared alias) and mo
 ├── messageText.ts #   reply/change/emoji/link/formatting parsing (identical on both clients)
 ├── console.ts     #   start lines, commands and line styles of the terminal
 ├── files.ts       #   kinds and sizes of files, locations, one-line previews
+├── transfers.ts   #   moves files and live locations directly between two apps
+├── fileStatus.ts  #   what happens with a file, in words
+├── exportChat.ts  #   the readable text of an exported chat
+├── looks.ts       #   the look of the terminal view and of the bubble views
+├── decoyFeed.ts   #   the lines of the busy terminal
+├── format.ts      #   dates and times
 ├── types.ts       #   shared types
 └── index.ts       #   re-exports
 
@@ -218,13 +234,12 @@ If you rename the two users, also update the `USERS` array in `build-all.mjs`.
 | Path | What it is | Commit? | Safe to delete? |
 | --- | --- | --- | --- |
 | `config/` | **Secrets**: identities, relay tokens, password hashes | **No** (private) | **No** - back it up; it's the source of truth for every build |
-| `mobile/android/app/debug.keystore` | APK signing key (kept via `!debug.keystore`) | **Yes** | **No** - needed so rebuilt APKs stay update-compatible |
 | `desktop/src-tauri/bundled-config/*.json` | A user's config staged for the installer | No | Yes - regenerated by `build:all` |
 | `mobile/src/config/*.json` | Provisioned mobile config | No | Yes - regenerated by `provision-mobile` |
 | `dist-apps/` | The four finished installers/APKs | No | Yes - regenerated by `build:all` |
 | `target/` | Rust build output (**~14 GB**) | No | **Yes** - `cargo build` regenerates it |
 | `node_modules/` (root, desktop, mobile) | JS deps (~2 GB) | No | **Yes** - `pnpm install` regenerates |
-| `mobile/android/app/build`, `mobile/android/.gradle` | Android build output (~1 GB) | No | **Yes** - Gradle regenerates |
+| `mobile/android/` | Android project and build output (~1 GB) | No | **Yes** - every build makes it again |
 | `desktop/dist`, `desktop/src-tauri/gen` | Frontend bundle + Tauri schemas | No | Yes - regenerated on build |
 
 Everything in the "Safe to delete" rows is already git-ignored, so deleting it only

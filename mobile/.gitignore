@@ -1,32 +1,25 @@
-# React Native / Node
+# Node
 node_modules/
 npm-debug.log
-yarn-error.log
 
-# Metro
+# Expo and Metro
+.expo/
+dist/
+expo-env.d.ts
 .metro-health-check*
-metro.config.js.bak
 
-# Android
-android/.gradle/
-android/app/build/
-android/build/
-android/local.properties
-android/.cxx/
-android/app/release/
-*.keystore
-!debug.keystore
+# Made by `pnpm prebuild` from app.json, plugins/ and modules/.
+/android/
+
+# Bundles and apps
+*.jsbundle
 *.apk
 *.aab
 
-# Bundles
-*.jsbundle
-
-# Env / secrets - user identity + config are provisioned onto the device,
-# never committed.
+# Signing keys and private settings are never committed.
+*.keystore
 .env
 .env.local
-device-config/
 
 # OS noise
 .DS_Store

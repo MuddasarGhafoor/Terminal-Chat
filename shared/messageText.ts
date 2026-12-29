@@ -31,7 +31,7 @@ export interface ParsedContent {
 }
 
 // A message that announces a file has a header too. The file itself never goes
-// through the relay (see desktop/src/lib/transfers.ts):
+// through the relay (see transfers.ts):
 //
 //     <FS> {"key":...,"size":...} <US> name of the file
 //
@@ -45,15 +45,17 @@ export interface FileInfo {
   /** Of a picture or a video, when the sender could tell. */
   width?: number;
   height?: number;
+  /** Set for a voice message: how many seconds it is long. */
+  voice?: number;
 }
 
 function parseFile(content: string): { file: FileInfo; name: string } | null {
   if (!content.startsWith(FILE_START)) return null;
   const sep = content.indexOf(REPLY_SEP);
   try {
-    const { size, width, height } = JSON.parse(content.slice(1, sep)) as FileInfo;
+    const { size, width, height, voice } = JSON.parse(content.slice(1, sep)) as FileInfo;
     if (typeof size !== "number") return null;
-    return { file: { size, width, height }, name: content.slice(sep + 1) };
+    return { file: { size, width, height, voice }, name: content.slice(sep + 1) };
   } catch {
     return null;
   }
@@ -89,8 +91,7 @@ export function parseMessageContent(content: string): ParsedContent {
 //     <GS> D <US> targetId                      (delete for everyone)
 //     <GS> R <US> targetId <US> emoji           (react; no emoji takes it back)
 //     <GS> P <US> targetId <US> 1 or 0          (pin or unpin)
-//     <GS> F <US> targetId <US> 1 or 0          (a file has arrived, or is not wanted;
-//                                                only the desktop knows this one yet)
+//     <GS> F <US> targetId <US> 1 or 0          (a file has arrived, or is not wanted)
 //
 // GROUP SEPARATOR (U+001D) never starts a typed message. The desktop backend
 // has the same format in desktop/src-tauri/src/control.rs.

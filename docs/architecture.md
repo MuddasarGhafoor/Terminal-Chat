@@ -38,9 +38,10 @@ share accounts, encryption, the relay protocol, and cross-client logic.
 | Concern | Desktop | Mobile | Shared source of truth |
 | --- | --- | --- | --- |
 | Backend | Rust (Tauri) | TypeScript (`mobile/src/core/*`) | - |
-| Crypto | `crypto.rs` | `core/crypto.ts` | identical parameters |
+| Crypto | `crypto.rs`, `keys.rs` | `core/crypto.ts`, `core/keys.ts` | identical parameters |
 | Local store | rusqlite | op-sqlite | identical schema + sealing |
-| Relay client | `ws_client.rs` | `core/relay.ts` | - |
+| Relay client | `ws_client.rs` | `core/relay.ts`, `core/exchange.ts` | - |
+| Files, live location | WebRTC of the WebView | the same, in a hidden page | `shared/transfers` |
 | Wire protocol | `proto/` (Rust) | `shared/protocol.ts` | one protocol, two mirrors |
 | Message/reply/emoji logic | `shared/messageText` | the **same** file | one implementation |
 
@@ -53,7 +54,7 @@ phone opens on a desktop and vice versa.
   crypto, the encrypted database, the relay socket, notifications, and the panic
   key; a React frontend (`src/`) is the start screen and chat UI. See
   [desktop.md](desktop.md).
-- **`mobile/`** - the React Native (Android) app. `src/core/*` plays the role the
+- **`mobile/`** - the phone app (Expo, Android). `src/core/*` plays the role the
   desktop splits between the Rust backend and the frontend bridge. See
   [mobile.md](mobile.md).
 - **`relay-server/`** - the zero-knowledge relay. See
@@ -79,8 +80,8 @@ Each client is a **UI** on top of a **core** that does the real work.
   events (a new message, a tick change, connection up/down, peer presence, the
   lock).
 - **Mobile.** The same split, but the "backend" is TypeScript in
-  `mobile/src/core/*` (config, crypto, db, relay, notifications, and a `session`
-  that ties them together and emits UI events).
+  `mobile/src/core/*` (account, crypto, keys, db, relay, files, notifications, and an
+  `api` with the same functions as the desktop's).
 
 The UI has two screens: the **start screen**, a console that asks for the password
 after the command `chat` or `settings`, and the **chat**. Locking (the lock button,

@@ -3,7 +3,7 @@
 // like a system log. Ctrl+C ends it, as in a real console.
 
 import { useEffect, useRef, useState } from "react";
-import { BANNER, BOOT_STEPS, logLine, pauseMs, progressBar, type FeedKind, type FeedLine } from "../lib/decoyFeed";
+import { BANNER, BOOT_STEPS, logLine, pauseMs, progressBar, type FeedKind, type FeedLine } from "@shared/decoyFeed";
 
 /** Older lines are dropped. */
 const MAX_LINES = 220;

@@ -1,60 +1,48 @@
-import React, {useMemo, useState} from 'react';
-import {FlatList, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
-import type {ThemeColors} from '../theme/theme';
-import {EMOJI_CATEGORIES, searchEmojis, type EmojiEntry} from '../lib/emojiData';
+// All emoji, in groups, with a search.
 
-interface Props {
-  colors: ThemeColors;
-  onPick: (emoji: string) => void;
-}
+import {useMemo, useState} from 'react';
+import {FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
 
-const COLUMNS = 8;
+import {EMOJI_CATEGORIES, searchEmojis} from '../lib/emojiData';
+import {useColors} from '../theme/theme';
+import {Button, Dialog, Field, Words} from './ui';
 
-export function EmojiPicker({colors, onPick}: Props) {
-  const [categoryId, setCategoryId] = useState(EMOJI_CATEGORIES[0].id);
+const COLUMNS = 7;
+
+export function EmojiPicker({onPick}: {onPick: (emoji: string) => void}) {
+  const colors = useColors();
+  const [group, setGroup] = useState(EMOJI_CATEGORIES[0].id);
   const [query, setQuery] = useState('');
-
-  const emojis: EmojiEntry[] = useMemo(() => {
-    if (query.trim()) return searchEmojis(query);
-    return EMOJI_CATEGORIES.find(c => c.id === categoryId)?.emojis ?? [];
-  }, [categoryId, query]);
+  const searching = query.trim() !== '';
+  const emojis = useMemo(
+    () => (searching ? searchEmojis(query) : EMOJI_CATEGORIES.find(({id}) => id === group)!.emojis),
+    [group, query, searching],
+  );
 
   return (
-    <View style={[styles.container, {backgroundColor: colors.bgElevated, borderColor: colors.border}]}>
-      <View style={[styles.searchRow, {borderBottomColor: colors.border}]}>
-        <TextInput
-          style={[styles.search, {backgroundColor: colors.bgPanel, color: colors.fg, borderColor: colors.border}]}
-          placeholder="Search emoji…"
-          placeholderTextColor={colors.fgFaint}
-          value={query}
-          onChangeText={setQuery}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-      </View>
-
-      {!query.trim() && (
-        <View style={[styles.tabs, {borderBottomColor: colors.border}]}>
-          {EMOJI_CATEGORIES.map(cat => (
+    <View style={styles.picker}>
+      <Field placeholder="Search emoji…" value={query} onChangeText={setQuery} />
+      {!searching && (
+        <View style={[styles.groups, {borderBottomColor: colors.line}]}>
+          {EMOJI_CATEGORIES.map(({id, icon, label}) => (
             <Pressable
-              key={cat.id}
-              onPress={() => setCategoryId(cat.id)}
-              style={[styles.tab, cat.id === categoryId && {backgroundColor: colors.bgPanel}]}>
-              <Text style={styles.tabIcon}>{cat.icon}</Text>
+              key={id}
+              onPress={() => setGroup(id)}
+              accessibilityLabel={label}
+              style={[styles.group, id === group && {borderBottomColor: colors.accent}]}>
+              <Text style={styles.icon}>{icon}</Text>
             </Pressable>
           ))}
         </View>
       )}
-
       <FlatList
         data={emojis}
         keyExtractor={(item, index) => `${item.char}-${index}`}
         numColumns={COLUMNS}
         keyboardShouldPersistTaps="handled"
         style={styles.grid}
-        ListEmptyComponent={
-          <Text style={[styles.empty, {color: colors.fgFaint}]}>No emoji found.</Text>
-        }
+        initialNumToRender={8}
+        ListEmptyComponent={<Words dim>No emoji found.</Words>}
         renderItem={({item}) => (
           <Pressable style={styles.cell} onPress={() => onPick(item.char)}>
             <Text style={styles.emoji}>{item.char}</Text>
@@ -65,51 +53,25 @@ export function EmojiPicker({colors, onPick}: Props) {
   );
 }
 
+export function EmojiDialog({title, onPick, onClose}: {title: string; onPick: (emoji: string) => void; onClose: () => void}) {
+  return (
+    <Dialog title={title} onClose={onClose} scrolls={false} buttons={<Button label="Cancel" onPress={onClose} />}>
+      <EmojiPicker
+        onPick={emoji => {
+          onClose();
+          onPick(emoji);
+        }}
+      />
+    </Dialog>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
-    height: 300,
-    borderTopWidth: 1,
-  },
-  searchRow: {
-    padding: 8,
-    borderBottomWidth: 1,
-  },
-  search: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    fontSize: 14,
-  },
-  tabs: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-  },
-  tab: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 6,
-    borderRadius: 7,
-  },
-  tabIcon: {
-    fontSize: 20,
-  },
-  grid: {
-    flex: 1,
-    paddingHorizontal: 4,
-  },
-  cell: {
-    flex: 1 / COLUMNS,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 6,
-  },
-  emoji: {
-    fontSize: 26,
-  },
-  empty: {
-    textAlign: 'center',
-    padding: 20,
-    fontSize: 14,
-  },
+  picker: {height: 330},
+  groups: {flexDirection: 'row', borderBottomWidth: 1, marginTop: 8},
+  group: {flex: 1, alignItems: 'center', paddingVertical: 6, borderBottomWidth: 2, borderBottomColor: 'transparent'},
+  icon: {fontSize: 19},
+  grid: {flex: 1, marginTop: 6},
+  cell: {flex: 1 / COLUMNS, alignItems: 'center', paddingVertical: 6},
+  emoji: {fontSize: 25},
 });

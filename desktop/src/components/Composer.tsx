@@ -6,7 +6,7 @@
 // starts with / is a command (see shared/console.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, File, MapPin, Paperclip, Smile, SendHorizontal, Type, X } from "lucide-react";
+import { Check, File, MapPin, Mic, Paperclip, Smile, SendHorizontal, Type, X } from "lucide-react";
 import { waitingText } from "@shared/console";
 import { messagePreview } from "@shared/files";
 import { typedLanguage } from "@shared/highlight";
@@ -227,16 +227,28 @@ export function Composer(props: BoxProps) {
           autoFocus
         />
 
-        <button
-          type="button"
-          className="composer__send"
-          onClick={enter}
-          disabled={busy || !text.trim()}
-          title={editing ? "Save (Enter)" : "Send (Enter)"}
-          aria-label={editing ? "Save message" : "Send message"}
-        >
-          {editing ? <Check size={20} /> : <SendHorizontal size={20} />}
-        </button>
+        {!editing && !text.trim() ? (
+          <button
+            type="button"
+            className="composer__send"
+            onClick={() => onCommand({ name: "voice" })}
+            title="Record a voice message"
+            aria-label="Record a voice message"
+          >
+            <Mic size={20} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="composer__send"
+            onClick={enter}
+            disabled={busy || !text.trim()}
+            title={editing ? "Save (Enter)" : "Send (Enter)"}
+            aria-label={editing ? "Save message" : "Send message"}
+          >
+            {editing ? <Check size={20} /> : <SendHorizontal size={20} />}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -59,7 +59,7 @@ if (clean) {
   for (const p of [
     'desktop/dist',
     'dist-apps',
-    'mobile/android/app/build',
+    'mobile/android',
     'desktop/src-tauri/bundled-config/app.config.json',
     'desktop/src-tauri/bundled-config/identity.json',
   ]) {
@@ -102,9 +102,8 @@ console.log(
     '  2) Desktop as alpha: pnpm dev:user-a',
     '  3) Desktop as beta:  pnpm dev:user-b',
     '',
-    'Mobile (emulator running, Metro in one terminal):',
-    '  pnpm -C mobile start        # bundler',
-    '  pnpm -C mobile android      # build + install the dev app',
+    'Mobile (with an emulator running):',
+    '  pnpm -C mobile android      # build + install the dev app, starts the bundler too',
     '',
     `Mobile is provisioned as ${DEV_MOBILE_USER} against ${mobileRelay}.`,
     'Re-run with "--relay-url ..." or provision:mobile to point elsewhere.',

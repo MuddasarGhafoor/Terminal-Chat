@@ -27,8 +27,11 @@ export const api = {
   /** The chat listens for events; what is waiting can come in. */
   chatOpened: () => invoke<void>("chat_opened"),
 
-  /** Seconds until the next password can be tried. */
-  loginWait: () => invoke<number>("login_wait"),
+  /** Seconds until the next password can be tried, and whether the PIN is enough. */
+  loginState: () => invoke<{ wait: number; pin: boolean }>("login_state"),
+
+  /** Set the PIN, or remove it with null. */
+  setPin: (password: string, pin: string | null) => invoke<void>("set_pin", { password, pin }),
 
   changePassword: (current: string, next: string) =>
     invoke<void>("change_password", { current, new: next }),
@@ -106,7 +109,7 @@ export const api = {
 
   cancelFile: (id: string) => invoke<void>("cancel_file", { id }),
 
-  sendFile: (file: { id: string; name: string; width?: number; height?: number; replyTo?: string }) =>
+  sendFile: (file: { id: string; name: string; width?: number; height?: number; voice?: number; replyTo?: string }) =>
     invoke<Message>("send_file", file),
 
   /** Reaches the other app at once or not at all. */
@@ -136,6 +139,12 @@ export const api = {
   /** Open a file with its program. */
   openFile: (id: string) => invoke<void>("open_file", { id }),
 
+  /** All messages with files, the newest first. */
+  listFiles: () => invoke<Message[]>("list_files"),
+
+  /** Remove files from this computer; returns how many. */
+  removeFiles: (ids: string[]) => invoke<number>("remove_files", { ids }),
+
   openLink: (url: string) => invoke<void>("open_link", { url }),
 
   /** Save an encrypted backup; returns the path of the file. */
@@ -144,6 +153,10 @@ export const api = {
   /** Add the messages of a backup; returns how many were new. */
   importBackup: (content: string, password: string) =>
     invoke<number>("import_backup", { content, password }),
+
+  /** Save the chat for anyone to read; returns the folder. */
+  exportChat: (password: string, text: string, files: { id: string; name: string }[]) =>
+    invoke<string>("export_chat", { password, text, files }),
 
   /** Show the last saved file, the newest automatic backup or the log in the file manager. */
   showFile: (file: "saved" | "backup" | "log") => invoke<void>("show_file", { file }),

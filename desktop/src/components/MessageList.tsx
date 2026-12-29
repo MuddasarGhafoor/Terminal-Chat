@@ -7,7 +7,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { parseMessageContent } from "@shared/messageText";
 import type { Clock, Message, Part, TickStyle } from "../types";
-import { formatDateSeparator, isDifferentDay } from "../lib/format";
+import { formatDateSeparator, isDifferentDay } from "@shared/format";
 import { lineStartWidth } from "./LineStart";
 import { MessageBubble, type BubbleActions } from "./MessageBubble";
 

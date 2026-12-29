@@ -2,7 +2,7 @@
 // understands, the commands inside the chat, and what a line of the terminal view
 // starts with.
 
-import { THEMES, type Clock, type LineStyle, type Theme } from "./types";
+import { THEMES, type Clock, type Theme } from "./types";
 
 const two = (n: number) => String(n).padStart(2, "0");
 
@@ -62,6 +62,10 @@ export const startLines = (version: string, needsSetup = false): string[] => [
 
 export const startPrompt = (username: string | null) => `C:\\Users\\${username ?? "Guest"}>`;
 export const passwordPrompt = (username: string | null) => `Password for ${username ?? "user"}: `;
+export const pinPrompt = (username: string | null) => `PIN for ${username ?? "user"}: `;
+
+/** Four to eight digits. A password is always longer. */
+export const isPin = (text: string) => /^\d{4,8}$/.test(text);
 
 /** null = nothing was typed. */
 export function parseStart(line: string): StartCommand | { unknown: string } | null {
@@ -107,6 +111,7 @@ export type ChatCommand =
   | { name: "starred" }
   | { name: "emoji" }
   | { name: "file" }
+  | { name: "voice" }
   | { name: "location" }
   | { name: "settings" }
   | { name: "lock" }
@@ -125,6 +130,7 @@ const CHAT_HELP: ReadonlyArray<[string, string]> = [
   ["/starred", "show the starred messages"],
   ["/emoji", "pick an emoji"],
   ["/file", "send files, pictures or videos"],
+  ["/voice", "record a voice message"],
   ["/location", "send where you are"],
   ["/alerts on|off", "notifications"],
   ["/view NAME", THEMES.join(", ")],
@@ -133,11 +139,8 @@ const CHAT_HELP: ReadonlyArray<[string, string]> = [
   ["/lock", "lock the chat"],
 ];
 
-/** What the phone cannot do (yet). */
-const DESKTOP_ONLY = ["/copy", "/file", "/location"];
-
 export const chatHelp = (touch: boolean) => [
-  ...table(touch ? CHAT_HELP.filter(([use]) => !DESKTOP_ONLY.includes(use)) : CHAT_HELP, 17),
+  ...table(CHAT_HELP, 17),
   "",
   touch ? "Hold any message to do these things with it." : "Right-click any message to do these things with it.",
   "Write *bold*, _italic_ and `code`. Links work by themselves.",
@@ -179,6 +182,7 @@ export function parseChat(line: string): { command: ChatCommand } | { error: str
     case "starred":
     case "emoji":
     case "file":
+    case "voice":
     case "location":
     case "settings":
     case "lock":
@@ -195,13 +199,3 @@ export function parseChat(line: string): { command: ChatCommand } | { error: str
 export function completeChat(line: string): string {
   return completeFrom(CHAT_HELP.map(([use]) => use.split(" ")[0]), line);
 }
-
-/** What a message starts with in the terminal view of the phone; the desktop has
-    LineStart.tsx. All of one name are equally long. */
-export function linePrefix(style: LineStyle, name: string, timestamp: number): string {
-  return style === "path" ? `Users\\${name}\\` : `${clockTime(timestamp, "24")} ${name}> `;
-}
-
-/** What the line that is being typed starts with, on the phone. */
-export const inputPrompt = (style: LineStyle, name: string) =>
-  style === "short" ? `${name}> ` : `Users\\${name}\\`;

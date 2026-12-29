@@ -38,6 +38,13 @@ uuid = { version = "1", features = ["v4"] }
 zeroize = { version = "1", features = ["derive"] }
 subtle = "2"
 
+# Development builds: only what error messages need (file and line), so target/ stays small.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Release profile tuned for shipping desktop binaries.
 [profile.release]
 codegen-units = 1

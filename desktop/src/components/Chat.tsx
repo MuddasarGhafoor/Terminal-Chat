@@ -28,7 +28,11 @@ import {
   type PeerStatus,
 } from "../types";
 import type { OuterCommand } from "../hooks/useCommands";
+import { liveUntil } from "@shared/files";
+import type { FileAction } from "@shared/fileStatus";
+import { sendFile } from "../lib/sendFiles";
 import { setMoving } from "../lib/transfers";
+import { stopPlaying } from "../lib/voice";
 import { TopBar } from "./TopBar";
 import { MessageList, type Unread } from "./MessageList";
 import { MessageMenu, type MenuPosition } from "./MessageMenu";
@@ -37,9 +41,9 @@ import { DeleteChatDialog } from "./DeleteChatDialog";
 import { DeleteMessageDialog } from "./DeleteMessageDialog";
 import { EmojiDialog } from "./EmojiDialog";
 import { PinnedBar } from "./PinnedBar";
+import { Recorder } from "./Recorder";
 import { SettingsPage } from "./SettingsPage";
 import { FileDialog } from "./FileDialog";
-import type { FileAction } from "./FileMessage";
 import { LocationDialog } from "./LocationDialog";
 import { SendFilesDialog } from "./SendFilesDialog";
 import { StarredDialog } from "./StarredDialog";
@@ -118,6 +122,8 @@ export function Chat({
   const [target, setTarget] = useState<ComposeTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
+  /** A voice message is being recorded. */
+  const [recording, setRecording] = useState(false);
 
   // The newest list for async code, without stale closures.
   const messagesRef = useRef(messages);
@@ -130,6 +136,9 @@ export function Chat({
   const fresh = useRef(new Set<string>());
 
   const fail = useCallback((err: unknown) => setError(errorText(err)), []);
+
+  // Nothing is heard from a locked chat.
+  useEffect(() => stopPlaying, []);
 
   useEffect(() => {
     if (!error) return;
@@ -466,6 +475,15 @@ export function Chat({
   const closeSettings = useCallback(() => setSettings(false), []);
   const openLink = useCallback((url: string) => void api.openLink(url).catch(fail), [fail]);
 
+  const sendVoice = async (file: File, seconds: number) => {
+    const message = await sendFile(file, target?.message.id, () => false, () => undefined, seconds);
+    if (!message) return;
+    upsert(message);
+    setUnread(null);
+    setTarget(null);
+  };
+  const closeRecorder = useCallback(() => setRecording(false), []);
+
   const pickRef = useRef<HTMLInputElement>(null);
   const sendFiles = (list: FileList | null) => {
     const files = Array.from(list ?? []);
@@ -525,7 +543,7 @@ export function Chat({
     const theirs = command.name === "react" || command.name === "reply";
     const last = messages.reduce<Message | null>((found, m) => {
       const textOnly = command.name === "edit" || command.name === "copy";
-      if (textOnly && parseMessageContent(m.content).file) return found;
+      if (textOnly && (parseMessageContent(m.content).file || liveUntil(m) !== null)) return found;
       const fits = !m.deleted && (mine ? m.direction === "out" : !theirs || m.direction === "in");
       return fits ? m : found;
     }, null);
@@ -571,6 +589,11 @@ export function Chat({
       case "file":
         pickRef.current?.click();
         return null;
+      case "voice":
+        if (target?.kind === "edit") cancelTarget();
+        stopPlaying();
+        setRecording(true);
+        return null;
       case "lock":
         onLock();
         return null;
@@ -588,6 +611,10 @@ export function Chat({
     waiting,
     onCommand: runCommand,
   };
+
+  const recorder = recording ? (
+    <Recorder userName={session.username} look={look} onSend={sendVoice} onClose={closeRecorder} />
+  ) : null;
 
   const shownFile =
     dialog?.kind === "file" ? (messages.find((m) => m.id === dialog.message.id) ?? dialog.message) : null;
@@ -672,10 +699,10 @@ export function Chat({
         onOpenLink={openLink}
         onFile={fileAction}
       >
-        {terminal && <TerminalInput {...composer} userName={session.username} look={look} />}
+        {terminal && (recorder ?? <TerminalInput {...composer} userName={session.username} look={look} />)}
       </MessageList>
 
-      {!terminal && <Composer {...composer} theme={look.theme} />}
+      {!terminal && (recorder ?? <Composer {...composer} theme={look.theme} />)}
 
       {menu && (
         <MessageMenu
@@ -699,6 +726,13 @@ export function Chat({
 
       {settings && (
         <SettingsPage
+          userName={session.username}
+          peerName={session.peerUsername}
+          onShowFile={(message) => setDialog({ kind: "file", message })}
+          onJump={(id) => {
+            setSettings(false);
+            jumpToMessage(id);
+          }}
           look={look}
           autoLock={autoLock}
           onLookChange={onLookChange}

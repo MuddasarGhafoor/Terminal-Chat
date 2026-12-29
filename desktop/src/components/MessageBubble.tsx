@@ -13,9 +13,10 @@ import {
   parseMessageContent,
   type TextSpan,
 } from "@shared/messageText";
-import { messagePreview, parseLocation } from "@shared/files";
+import { liveUntil, messagePreview, parseLocation } from "@shared/files";
+import type { FileAction } from "@shared/fileStatus";
 import { CodeBlock } from "./CodeBlock";
-import { FileMessage, LocationMessage, type FileAction } from "./FileMessage";
+import { FileMessage, LiveLocation, LocationMessage } from "./FileMessage";
 import { LineEnd, LineStart } from "./LineStart";
 import { keepFocus, LongText } from "./LongText";
 import type { MenuPosition } from "./MessageMenu";
@@ -245,6 +246,9 @@ export const MessageBubble = memo(function MessageBubble({
   const { replyToId, body, file } = parseMessageContent(message.content);
   const emojiClass = message.deleted || file ? "" : emojiSizeClass(analyzeEmoji(body));
   const location = parseLocation(body);
+  const live = liveUntil(message);
+  // Ending a live location is no edit that anyone has to know about.
+  const edited = message.edited && !message.deleted && live === null;
 
   const menuBelow = (e: React.MouseEvent, reactions = false) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -279,6 +283,8 @@ export const MessageBubble = memo(function MessageBubble({
       terminal={terminal}
       onFile={onFile}
     />
+  ) : live !== null ? (
+    <LiveLocation until={live} clock={clock} terminal={terminal} />
   ) : location ? (
     <LocationMessage place={location.place} terminal={terminal} onOpen={() => onOpenLink(location.url)} />
   ) : emojiClass ? (
@@ -336,7 +342,7 @@ export const MessageBubble = memo(function MessageBubble({
                   <Pin size="1em" aria-label="Pinned" />
                 </span>
               )}
-              {message.edited && !message.deleted && (
+              {edited && (
                 <span className="bubble__mark" title="Edited">
                   <Pencil size="1em" aria-label="Edited" />
                 </span>
@@ -353,7 +359,7 @@ export const MessageBubble = memo(function MessageBubble({
     <>
       {message.pinned && <Pin size={11} aria-label="Pinned" />}
       {message.starred && <Star size={11} fill="currentColor" aria-label="Starred" />}
-      {message.edited && !message.deleted && <span>edited</span>}
+      {edited && <span>edited</span>}
     </>
   );
   const time = shows("time") && <span className="bubble__time">{clockTime(message.timestamp, clock)}</span>;

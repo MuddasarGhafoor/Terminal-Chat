@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, on } from "./api";
 import { useIdle } from "./hooks/useIdle";
 import { usePanicKey } from "./hooks/usePanicKey";
-import { currentLook, looksFrom, looksToSave, withLook } from "./lib/looks";
+import { currentLook, looksFrom, looksToSave, withLook } from "@shared/looks";
 import { startTransfers } from "./lib/transfers";
 import {
   TEXT_SIZES,
@@ -101,7 +101,7 @@ export function App() {
       })
       .catch(() => undefined);
     setChat({ session, goal });
-    startTransfers(session);
+    startTransfers();
   }, []);
 
   // A file that is dropped where nothing takes it must not replace the app.

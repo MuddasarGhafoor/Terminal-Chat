@@ -1,14 +1,17 @@
 // Settings: save the chat to an encrypted file, by itself or by hand, and read one
-// back.
+// back. Or export it for anyone to read.
 
 import { useEffect, useRef, useState } from "react";
 import { clockTime } from "@shared/console";
 import { api, errorText } from "../api";
-import { formatDateSeparator } from "../lib/format";
+import { formatDateSeparator } from "@shared/format";
 import type { Clock, DeviceOptions } from "../types";
+import { ExportChat } from "./ExportChat";
 import { SettingsGroup } from "./SettingsGroup";
 
 interface SettingsBackupProps {
+  userName: string;
+  peerName: string;
   clock: Clock;
   onRestored: () => void;
   onBusy: (busy: boolean) => void;
@@ -16,9 +19,10 @@ interface SettingsBackupProps {
 
 type Backup = { kind: "save" } | { kind: "restore"; content: string; name: string };
 
-export function SettingsBackup({ clock, onRestored, onBusy }: SettingsBackupProps) {
+export function SettingsBackup({ userName, peerName, clock, onRestored, onBusy }: SettingsBackupProps) {
   const [options, setOptions] = useState<DeviceOptions | null>(null);
   const [backup, setBackup] = useState<Backup | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +74,20 @@ export function SettingsBackup({ clock, onRestored, onBusy }: SettingsBackupProp
       onBusy(false);
     }
   };
+
+  if (exporting) {
+    return (
+      <ExportChat
+        userName={userName}
+        peerName={peerName}
+        onBusy={onBusy}
+        onDone={(folder) => {
+          setExporting(false);
+          if (folder) setResult({ text: `Saved: ${folder}`, file: true });
+        }}
+      />
+    );
+  }
 
   if (backup) {
     const saving = backup.kind === "save";
@@ -165,6 +183,26 @@ export function SettingsBackup({ clock, onRestored, onBusy }: SettingsBackupProp
           </span>
           <button type="button" className="btn btn--ghost" onClick={() => fileRef.current?.click()}>
             Restore a backup
+          </button>
+        </div>
+      </SettingsGroup>
+      <SettingsGroup title="Export">
+        <div className="setting">
+          <span>
+            Save the chat for anyone to read
+            <span className="setting__hint">
+              A text, with the pictures, videos and files you choose. It is not encrypted.
+            </span>
+          </span>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={() => {
+              start(null);
+              setExporting(true);
+            }}
+          >
+            Export chat
           </button>
         </div>
       </SettingsGroup>

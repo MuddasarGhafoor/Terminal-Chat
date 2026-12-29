@@ -5,7 +5,7 @@
 //! goes through an unbounded channel (synchronous to send on).
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::{mpsc, Notify};
@@ -34,6 +34,8 @@ pub struct Session {
     pub conv_key: Zeroizing<[u8; 32]>,
     /// The chat has been on screen since this login.
     pub opened: AtomicBool,
+    /// Wrong PINs since the last right one (see pin.rs).
+    pub wrong_pins: AtomicU32,
 }
 
 /// Handle to the long-lived WebSocket client task.

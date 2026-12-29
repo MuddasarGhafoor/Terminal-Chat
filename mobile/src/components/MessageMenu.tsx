@@ -1,144 +1,151 @@
-// The menu of one message, opened by a long press.
+// The menu of one message, opened by holding it.
 
-import React, {useState} from 'react';
-import {Modal, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {
+  Copy,
+  Download,
+  Eye,
+  Map,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Reply,
+  Star,
+  StarOff,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react-native';
+import {liveUntil} from '@shared/files';
+import type {FileAction} from '@shared/fileStatus';
+import {parseMessageContent} from '@shared/messageText';
 import {QUICK_REACTIONS, type Message} from '@shared/types';
-import type {ThemeColors} from '../theme/theme';
-import {EmojiPicker} from './EmojiPicker';
 
-export type MenuPage = 'menu' | 'emoji' | 'delete';
+import {useColors} from '../theme/theme';
+import {Button, Dialog, Words} from './ui';
 
 interface Props {
-  colors: ThemeColors;
   message: Message;
-  startPage: MenuPage;
   onClose: () => void;
   /** An empty emoji takes the reaction back. */
   onReact: (emoji: string) => void;
+  /** Pick from all emoji. */
+  onMoreReactions: () => void;
+  onReply: () => void;
+  onCopy: () => void;
+  onEdit: () => void;
   onPin: () => void;
   onStar: () => void;
-  onReply: () => void;
-  onEdit: () => void;
-  onDelete: (forEveryone: boolean) => void;
+  onDelete: () => void;
+  /** For a message with a file. */
+  onFile: (action: FileAction) => void;
+  onLive: () => void;
 }
 
 export function MessageMenu(props: Props) {
-  const {colors, message, onClose, onDelete} = props;
-  const [page, setPage] = useState<MenuPage>(props.startPage);
-  const own = message.direction === 'out';
-
-  const react = (emoji: string) => {
+  const {message, onClose} = props;
+  const colors = useColors();
+  const {file} = parseMessageContent(message.content);
+  const live = liveUntil(message);
+  const isText = !file && live === null;
+  const mine = message.myReaction;
+  // A less common reaction of yours is shown too, so it can be taken back.
+  const choices = mine && !QUICK_REACTIONS.includes(mine) ? [...QUICK_REACTIONS, mine] : QUICK_REACTIONS;
+  const then = (action: () => void) => () => {
     onClose();
-    props.onReact(emoji === message.myReaction ? '' : emoji);
+    action();
   };
 
-  const item = (label: string, action: () => void, danger = false) => (
+  const item = (label: string, Icon: LucideIcon, action: () => void, danger = false) => (
     <Pressable
-      style={styles.item}
-      onPress={() => {
-        onClose();
-        action();
-      }}>
-      <Text style={[styles.label, {color: danger ? colors.danger : colors.fg}]}>{label}</Text>
+      style={({pressed}) => [styles.item, {borderTopColor: colors.border}, pressed && {backgroundColor: colors.border}]}
+      onPress={then(action)}
+      accessibilityRole="menuitem">
+      <Icon size={18} color={danger ? colors.danger : colors.fgDim} />
+      <Words style={[styles.label, danger && {color: colors.danger}]}>{label}</Words>
     </Pressable>
   );
 
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose}>
+    <Modal transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={[styles.overlay, {backgroundColor: colors.overlay}]} onPress={onClose}>
-        <Pressable style={[styles.box, {backgroundColor: colors.bgElevated, borderColor: colors.border}]}>
-          {page === 'emoji' && <EmojiPicker colors={colors} onPick={react} />}
-          {page === 'delete' && (
-            <>
-              <Text style={[styles.title, {color: colors.fgDim}]}>
-                Delete message? This cannot be undone.
-              </Text>
-              {item('Delete for me', () => onDelete(false), true)}
-              {own && !message.deleted && item('Delete for everyone', () => onDelete(true), true)}
-              {item('Cancel', () => undefined)}
-            </>
-          )}
-          {page === 'menu' && (
-            <>
-              {!message.deleted && (
-                <>
-                  <View style={styles.reactions}>
-                    {QUICK_REACTIONS.map(emoji => (
-                      <Pressable
-                        key={emoji}
-                        style={[styles.reaction, emoji === message.myReaction && {backgroundColor: colors.border}]}
-                        onPress={() => react(emoji)}>
-                        <Text style={styles.emoji}>{emoji}</Text>
-                      </Pressable>
-                    ))}
-                    <Pressable
-                      style={styles.reaction}
-                      onPress={() => setPage('emoji')}
-                      accessibilityLabel="More emoji">
-                      <Text style={[styles.more, {color: colors.fgDim}]}>+</Text>
-                    </Pressable>
-                  </View>
-                  {item('Reply', props.onReply)}
-                  {own && item('Edit', props.onEdit)}
-                  {item(message.pinned ? 'Unpin' : 'Pin for both', props.onPin)}
-                  {item(message.starred ? 'Remove star' : 'Star', props.onStar)}
-                </>
-              )}
-              <Pressable style={styles.item} onPress={() => setPage('delete')}>
-                <Text style={[styles.label, {color: colors.danger}]}>Delete</Text>
+        <View
+          onStartShouldSetResponder={() => true}
+          style={[
+            styles.box,
+            {backgroundColor: colors.bgElevated, borderColor: colors.line, borderRadius: colors.radius * 1.5},
+          ]}>
+          {!message.deleted && (
+            <View style={styles.reactions}>
+              {choices.map(emoji => (
+                <Pressable
+                  key={emoji}
+                  style={[
+                    styles.reaction,
+                    {borderRadius: colors.radius},
+                    emoji === mine && {backgroundColor: colors.border, borderColor: colors.accent},
+                  ]}
+                  onPress={then(() => props.onReact(emoji === mine ? '' : emoji))}>
+                  <Text style={styles.emoji}>{emoji}</Text>
+                </Pressable>
+              ))}
+              <Pressable style={styles.reaction} onPress={then(props.onMoreReactions)} accessibilityLabel="More emoji">
+                <Plus size={22} color={colors.fgDim} />
               </Pressable>
-            </>
+            </View>
           )}
-        </Pressable>
+          <ScrollView style={styles.items}>
+            {!message.deleted && (
+              <>
+                {item('Reply', Reply, props.onReply)}
+                {file && item('Show', Eye, () => props.onFile('show'))}
+                {file && message.fileHere && item('Save as', Download, () => props.onFile('save'))}
+                {live !== null && live > 0 && item('Show map', Map, props.onLive)}
+                {isText && item('Copy', Copy, props.onCopy)}
+                {isText && message.direction === 'out' && item('Edit', Pencil, props.onEdit)}
+                {message.pinned ? item('Unpin', PinOff, props.onPin) : item('Pin for both', Pin, props.onPin)}
+                {message.starred ? item('Remove star', StarOff, props.onStar) : item('Star', Star, props.onStar)}
+              </>
+            )}
+            {item('Delete', Trash2, props.onDelete, true)}
+          </ScrollView>
+        </View>
       </Pressable>
     </Modal>
   );
 }
 
+/** Delete one message: only on this phone, or for both people. */
+export function DeleteMessageDialog({message, onDelete, onClose}: {
+  message: Message;
+  onDelete: (forEveryone: boolean) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      title="Delete message?"
+      onClose={onClose}
+      buttons={
+        <>
+          <Button label="Cancel" onPress={onClose} />
+          <Button label="Delete for me" kind="danger" onPress={() => onDelete(false)} />
+          {message.direction === 'out' && !message.deleted && (
+            <Button label="Delete for everyone" kind="danger" onPress={() => onDelete(true)} />
+          )}
+        </>
+      }>
+      <Words dim>This cannot be undone.</Words>
+    </Dialog>
+  );
+}
+
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  box: {
-    width: '100%',
-    maxWidth: 320,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingVertical: 8,
-  },
-  title: {
-    fontSize: 13.5,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-  },
-  item: {
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-  },
-  label: {
-    fontSize: 16,
-  },
-  reactions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  reaction: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-  },
-  emoji: {
-    fontSize: 24,
-  },
-  more: {
-    fontSize: 26,
-    lineHeight: 30,
-  },
+  overlay: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24},
+  box: {width: '100%', maxWidth: 330, maxHeight: '86%', borderWidth: 1, overflow: 'hidden'},
+  reactions: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', padding: 8},
+  reaction: {width: 40, height: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent'},
+  emoji: {fontSize: 24},
+  items: {flexGrow: 0},
+  item: {flexDirection: 'row', alignItems: 'center', gap: 14, borderTopWidth: 1, paddingHorizontal: 18, paddingVertical: 13},
+  label: {fontSize: 15},
 });

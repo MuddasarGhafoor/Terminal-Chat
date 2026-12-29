@@ -6,7 +6,7 @@
 //! runs on the blocking pool so the UI thread never stalls.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,6 +29,7 @@ use crate::db::{self, MessageDto, MessagePage, NewMessage, Store};
 use crate::error::{AppError, AppResult};
 use crate::files;
 use crate::log_file;
+use crate::pin;
 use crate::settings::{self, PanicKey};
 use crate::setup::{self, NewAccounts};
 use crate::shortcut;
@@ -125,6 +126,8 @@ pub struct DeviceOptions {
     /// When the newest automatic backup was made, in ms since the epoch.
     pub last_backup: Option<i64>,
     pub panic_key: PanicKey,
+    /// There is a PIN for the locked chat.
+    pub pin: bool,
 }
 
 #[tauri::command]
@@ -162,26 +165,61 @@ async fn check_password(app: &AppHandle, state: &AppState, password: &str) -> Ap
     Ok(())
 }
 
-/// Seconds until the next password can be tried.
-#[tauri::command]
-pub fn login_wait(app: AppHandle) -> i64 {
-    attempts::wait(&app)
+#[derive(Serialize)]
+pub struct LoginState {
+    /// Seconds until the next password can be tried.
+    pub wait: i64,
+    /// The PIN is enough: the chat was only locked.
+    pub pin: bool,
 }
 
-/// Every install belongs to one person, so only the password is asked for.
+/// What the start screen has to ask for.
+#[tauri::command]
+pub fn login_state(app: AppHandle, state: State<'_, AppState>) -> LoginState {
+    LoginState {
+        wait: attempts::wait(&app),
+        pin: state.current_session().is_ok_and(|session| pin::is_ready(&session)),
+    }
+}
+
+/// Set the PIN of this computer, or remove it.
+#[tauri::command]
+pub async fn set_pin(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    password: String,
+    pin: Option<String>,
+) -> AppResult<()> {
+    let session = state.current_session()?;
+    check_password(&app, &state, &password).await?;
+    let store = session.db.lock().expect("db lock");
+    pin::set(&store, pin.as_deref())
+}
+
+/// Every install belongs to one person, so only the password is asked for, or the PIN
+/// when the chat was only locked.
 #[tauri::command]
 pub async fn login(
     app: AppHandle,
     state: State<'_, AppState>,
     password: String,
 ) -> AppResult<LoginResult> {
-    check_password(&app, &state, &password).await?;
-
-    // Already authenticated (the chat was only locked): the password
-    // check above is the gate; reuse the live session.
+    // Already authenticated: the chat was only locked. The check is the gate; reuse
+    // the live session.
     if let Ok(session) = state.current_session() {
+        if pin::is_pin(&password) && pin::is_ready(&session) {
+            let _one_at_a_time = state.checking_password.lock().await;
+            if let Err(e) = pin::check(&session, &password) {
+                tokio::time::sleep(AUTH_FAILURE_DELAY).await;
+                return Err(e);
+            }
+        } else {
+            check_password(&app, &state, &password).await?;
+            pin::password_was_right(&session);
+        }
         return login_result(&state, &session);
     }
+    check_password(&app, &state, &password).await?;
 
     // First login this run: unlock identity, derive keys, open the store.
     let loaded = state.loaded_config()?;
@@ -215,6 +253,7 @@ pub async fn login(
             files,
             conv_key,
             opened: AtomicBool::new(false),
+            wrong_pins: AtomicU32::new(0),
         }))
     })
     .await?;
@@ -621,6 +660,7 @@ pub fn get_device_options(app: AppHandle, state: State<'_, AppState>) -> DeviceO
         auto_backup: settings.auto_backup,
         last_backup,
         panic_key: settings.panic_key,
+        pin: state.current_session().is_ok_and(|session| pin::is_set(&session)),
     }
 }
 
@@ -766,6 +806,48 @@ pub async fn import_backup(
         )
     })
     .await
+}
+
+/// A file that goes along with an exported chat.
+#[derive(serde::Deserialize)]
+pub struct ExportedFile {
+    id: String,
+    name: String,
+}
+
+/// Save the chat as a text that anyone can read, with the files next to it. The window
+/// decides what goes in (see shared/exportChat.ts). Returns the folder.
+#[tauri::command]
+pub async fn export_chat(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    password: String,
+    text: String,
+    files: Vec<ExportedFile>,
+) -> AppResult<String> {
+    let session = state.current_session()?;
+    check_password(&app, &state, &password).await?;
+    let parent = setup::save_dir(&app)?;
+    let folder = run_blocking(move || {
+        let folder = parent.join(format!("chat-{}-{}", session.peer_username, db::file_stamp()?));
+        let write = || -> AppResult<()> {
+            let files_folder = folder.join("files");
+            std::fs::create_dir_all(if files.is_empty() { &folder } else { &files_folder })?;
+            std::fs::write(folder.join("chat.txt"), &text)?;
+            for file in &files {
+                let row = files::row(&session, &file.id)?;
+                if row.here {
+                    files::export(&session.files, &file.id, &row, &files_folder.join(files::safe_name(&file.name)))?;
+                }
+            }
+            Ok(())
+        };
+        // Nothing readable stays behind when it did not work.
+        write().inspect_err(|_| drop(std::fs::remove_dir_all(&folder)))?;
+        Ok(folder)
+    })
+    .await?;
+    Ok(remember_saved(&state, folder))
 }
 
 /// Start using a new account.

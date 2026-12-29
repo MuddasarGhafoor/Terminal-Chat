@@ -1,9 +1,12 @@
-// Settings: locking and hiding the chat, the password, and deleting everything.
+// Settings: locking and hiding the chat, the password and the PIN, and deleting
+// everything.
 
 import { useState } from "react";
-import { api, errorText } from "../api";
+import { isPin } from "@shared/console";
+import { api } from "../api";
 import { useDeviceOptions } from "../hooks/useDeviceOptions";
 import type { PanicKey } from "../types";
+import { SecretForm } from "./SecretForm";
 import { SettingsGroup } from "./SettingsGroup";
 
 interface SettingsPrivacyProps {
@@ -24,17 +27,60 @@ const ON_LINUX = navigator.userAgent.includes("Linux");
 
 export function SettingsPrivacy(props: SettingsPrivacyProps) {
   const { options, error, change } = useDeviceOptions();
-  const [changing, setChanging] = useState(false);
+  const [changing, setChanging] = useState<"password" | "pin" | "noPin" | null>(null);
   const [result, setResult] = useState<string | null>(null);
 
-  if (changing) {
+  const start = (what: NonNullable<typeof changing>) => {
+    setResult(null);
+    setChanging(what);
+  };
+  /** The form ended; read the settings again and say what happened. */
+  const form = (said: string) => ({
+    onBusy: props.onBusy,
+    onDone: (done: boolean) => {
+      setChanging(null);
+      setResult(done ? said : null);
+      void change(Promise.resolve());
+    },
+  });
+
+  if (changing === "password") {
     return (
-      <ChangePassword
-        onBusy={props.onBusy}
-        onDone={(done) => {
-          setChanging(false);
-          setResult(done ? "The password was changed." : null);
-        }}
+      <SecretForm
+        title="Change password"
+        text="The new password counts on this computer only. Your phone and the backups you saved so far keep the old one. A forgotten password cannot be recovered."
+        fields={["Current password", "New password (at least 10 characters)", "New password again"]}
+        action="Change password"
+        check={([, next, repeat]) => (next === repeat ? null : "The new passwords are not the same.")}
+        run={([current, next]) => api.changePassword(current, next)}
+        {...form("The password was changed.")}
+      />
+    );
+  }
+  if (changing === "pin") {
+    return (
+      <SecretForm
+        title={options?.pin ? "Change PIN" : "Set a PIN"}
+        text="The PIN opens the chat again after it was locked. When the app itself was started again, the password is needed once. After 5 wrong PINs it is needed too."
+        fields={["Password", "New PIN (4 to 8 digits)", "New PIN again"]}
+        action="Save PIN"
+        check={([, pin, repeat]) =>
+          !isPin(pin) ? "A PIN has 4 to 8 digits." : pin === repeat ? null : "The two PINs are not the same."
+        }
+        run={([password, pin]) => api.setPin(password, pin)}
+        {...form("The PIN is set. Lock the chat to try it.")}
+      />
+    );
+  }
+  if (changing === "noPin") {
+    return (
+      <SecretForm
+        title="Remove PIN"
+        text="From then on the password is needed every time the chat was locked."
+        fields={["Password"]}
+        action="Remove PIN"
+        run={([password]) => api.setPin(password, null)}
+        {...form("The PIN was removed.")}
       />
     );
   }
@@ -130,6 +176,26 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
           />
         </label>
       </SettingsGroup>
+      <SettingsGroup title="PIN">
+        <div className="setting">
+          <span>
+            PIN for the locked chat
+            <span className="setting__hint">
+              4 to 8 digits in place of the password, as long as the app keeps running.
+            </span>
+          </span>
+          <span className="setting__choices">
+            {options?.pin && (
+              <button type="button" className="btn btn--ghost" onClick={() => start("noPin")}>
+                Remove
+              </button>
+            )}
+            <button type="button" className="btn btn--ghost" disabled={!options} onClick={() => start("pin")}>
+              {options?.pin ? "Change PIN" : "Set a PIN"}
+            </button>
+          </span>
+        </div>
+      </SettingsGroup>
       <SettingsGroup title="Password">
         <div className="setting">
           <span>
@@ -139,10 +205,7 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
           <button
             type="button"
             className="btn btn--ghost"
-            onClick={() => {
-              setResult(null);
-              setChanging(true);
-            }}
+            onClick={() => start("password")}
           >
             Change password
           </button>
@@ -160,71 +223,5 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
         </div>
       </SettingsGroup>
     </>
-  );
-}
-
-function ChangePassword({ onDone, onBusy }: { onDone: (changed: boolean) => void; onBusy: (busy: boolean) => void }) {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [repeat, setRepeat] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-    if (next !== repeat) {
-      setError("The new passwords are not the same.");
-      return;
-    }
-    setBusy(true);
-    onBusy(true);
-    setError(null);
-    try {
-      await api.changePassword(current, next);
-      onDone(true);
-    } catch (err) {
-      setError(errorText(err));
-      setBusy(false);
-    } finally {
-      onBusy(false);
-    }
-  };
-
-  const field = (label: string, value: string, change: (value: string) => void, autoFocus = false) => (
-    <input
-      className="modal__input"
-      type="password"
-      placeholder={label}
-      aria-label={label}
-      autoComplete="off"
-      autoFocus={autoFocus}
-      value={value}
-      onChange={(e) => change(e.target.value)}
-      disabled={busy}
-    />
-  );
-
-  return (
-    <SettingsGroup title="Change password">
-      <form className="settings__form" onSubmit={submit}>
-        <p className="modal__body">
-          The new password counts on this computer only. Your phone and the backups you saved so far keep the old
-          one. A forgotten password cannot be recovered.
-        </p>
-        {field("Current password", current, setCurrent, true)}
-        {field("New password (at least 10 characters)", next, setNext)}
-        {field("New password again", repeat, setRepeat)}
-        {error && <div className="modal__error">{error}</div>}
-        <div className="modal__row">
-          <button type="button" className="btn btn--ghost" onClick={() => onDone(false)} disabled={busy}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn--primary" disabled={busy || !current || !next || !repeat}>
-            {busy ? "Working…" : "Change password"}
-          </button>
-        </div>
-      </form>
-    </SettingsGroup>
   );
 }

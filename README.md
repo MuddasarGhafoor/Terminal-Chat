@@ -61,9 +61,11 @@ See [docs/setup.md](docs/setup.md) for the one-time prerequisites.
 - **Reliable delivery.** The relay holds a message until **every** one of the
   recipient's known devices has received and stored it, then drops it. Nothing is
   lost if a phone is switched off when a message is sent.
-- **Files without a server (desktop).** Pictures, videos and other files up to 2 GB go
+- **Files without a server.** Pictures, videos, voice messages and other files up to 2 GB go
   directly from one app to the other. They wait until both people are online and go on
   where they stopped.
+- **Live location** between two phones, directly and on a map inside the app.
+- **PIN and fingerprint**, so the long password is not needed every time.
 - **Content-free notifications.** They only say "New message", never a name or the
   text.
 
@@ -72,11 +74,11 @@ See [docs/setup.md](docs/setup.md) for the one-time prerequisites.
 | Layer | Choice |
 | --- | --- |
 | Desktop | Tauri 2 (Rust backend) + React 18 + TypeScript (Vite 6) |
-| Mobile | React Native 0.74 (Android) + TypeScript |
+| Mobile | Expo 58 / React Native 0.88 (Android) + TypeScript |
 | Relay | Small Rust WebSocket server (Tokio), zero-knowledge, in-RAM |
 | Local storage | SQLite with application-layer AES-256-GCM (no plaintext on disk) |
-| Files | WebRTC data channels, directly between the two desktop apps |
-| Crypto | Argon2id · X25519 ECDH · HKDF-SHA256 · AES-256-GCM |
+| Files | WebRTC data channels, directly between the two apps |
+| Crypto | Argon2id · X25519 ECDH with keys that change daily · HKDF-SHA256 · AES-256-GCM |
 | Shared | `shared/` (TypeScript) and `proto/` (Rust) mirror one wire protocol |
 
 Full detail lives in [docs/architecture.md](docs/architecture.md) and
@@ -96,7 +98,7 @@ terminal-chat/                 # Cargo workspace + JS monorepo
 ├── config/                    # generated per-user credentials (git-ignored)
 │
 ├── desktop/                   # Tauri desktop app (Rust backend + React frontend)
-├── mobile/                    # React Native Android app
+├── mobile/                    # phone app (Expo, Android)
 ├── relay-server/              # zero-knowledge relay (Rust)
 ├── keytool/                   # provisioning CLI (Rust)
 ├── provision/                 # creates the two users (Rust)
