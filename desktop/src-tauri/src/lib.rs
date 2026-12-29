@@ -2,6 +2,8 @@
 //! task and the IPC command surface together.
 
 mod account;
+#[cfg(windows)]
+mod alt_key;
 mod attempts;
 mod auto_backup;
 mod backup;
@@ -208,7 +210,10 @@ pub fn run() {
             window::apply_capture_setting(&handle);
             auto_backup::watch(&handle);
             #[cfg(windows)]
-            system_lock::watch(&handle);
+            {
+                system_lock::watch(&handle);
+                alt_key::ignore_alone(&handle);
+            }
             // The window is created hidden, so starting in the tray never
             // makes it flash up.
             if !std::env::args().any(|arg| arg == window::HIDDEN_ARG) {

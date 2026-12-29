@@ -57,7 +57,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 [target.'cfg(windows)'.dependencies]
 # Shows notifications whose click can be noticed, which the plugin cannot.
 tauri-winrt-notification = "0.7"
-# Tells when Windows is locked.
+# Tells when Windows is locked, and keeps the Alt key from freezing the window.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_RemoteDesktop",

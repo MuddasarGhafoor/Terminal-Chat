@@ -91,6 +91,7 @@ desktop/
         ├── log_file.rs    #   log file with technical events
         ├── shortcut.rs    #   the panic key
         ├── system_lock.rs #   locks the chat together with Windows
+        ├── alt_key.rs     #   keeps the Alt key from freezing the window
         ├── state.rs       #   in-memory app state (session, relay handle, presence, prefs)
         └── error.rs       #   error types
 ```
