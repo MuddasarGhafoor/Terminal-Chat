@@ -11,7 +11,14 @@
 //! Outgoing messages stay marked "needs sending" in the database until the
 //! relay accepts them. The relay keeps its queue in RAM, so after it restarts
 //! everything unread is sent once more; the other app ignores what it has.
+//!
+//! A relay that is full refuses messages. They stay "needs sending" too, and the
+//! oldest one is offered again with every ping until there is room.
+//!
+//! Read receipts have no answer of their own. The relay handles frames in order,
+//! so the answer to a later ping proves that it has them (see `ReceiptTracker`).
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,6 +47,8 @@ pub const EVT_UPDATED: &str = "tc:updated";
 pub const EVT_STATUS: &str = "tc:status";
 pub const EVT_PEER_PRESENCE: &str = "tc:peer-presence";
 pub const EVT_TYPING: &str = "tc:typing";
+/// How many messages wait because the relay is full; 0 when there is room again.
+pub const EVT_WAITING: &str = "tc:waiting";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -64,6 +73,39 @@ struct StatusEvent {
 struct PeerPresenceEvent {
     state: &'static str,
     last_seen: Option<i64>,
+}
+
+/// Finds out which read receipts the relay has. One written to a connection that
+/// is already dead (a laptop that has just woken up) is lost without an error, so
+/// only the answer to a ping sent after it counts. Lives as long as a connection.
+#[derive(Default)]
+struct ReceiptTracker {
+    pings: u64,
+    pongs: u64,
+    /// The ping whose answer confirms them, and the ids of the messages.
+    sent: VecDeque<(u64, Vec<String>)>,
+}
+
+impl ReceiptTracker {
+    fn sending(&mut self, frame: &ClientFrame) {
+        match frame {
+            ClientFrame::Ping => self.pings += 1,
+            ClientFrame::ReadAck { ids, .. } if *ids != [TYPING_ID] => {
+                self.sent.push_back((self.pings + 1, ids.clone()));
+            }
+            _ => {}
+        }
+    }
+
+    /// A ping was answered. Returns the messages whose receipts have arrived.
+    fn answered(&mut self) -> Vec<String> {
+        self.pongs += 1;
+        let mut arrived = Vec::new();
+        while self.sent.front().is_some_and(|(ping, _)| *ping <= self.pongs) {
+            arrived.extend(self.sent.pop_front().into_iter().flat_map(|(_, ids)| ids));
+        }
+        arrived
+    }
 }
 
 fn now_ms() -> i64 {
@@ -112,6 +154,10 @@ async fn run(
         connected.store(false, Ordering::SeqCst);
         let state = app.state::<AppState>();
         state.set_peer_presence(PresenceState::Offline);
+        // Without a connection that is the reason for waiting, not a full relay.
+        if state.relay_full.lock().expect("state lock").take().is_some() {
+            let _ = app.emit(EVT_WAITING, 0);
+        }
         let _ = app.emit(EVT_CONNECTION, ConnectionEvent { connected: false });
         let _ = app.emit(
             EVT_PEER_PRESENCE,
@@ -197,11 +243,13 @@ async fn serve_connection(
     // Set by our ping, cleared by anything the relay sends. Still set at the
     // next ping means the connection is dead although no error was reported.
     let mut awaiting_reply = false;
+    let mut receipts = ReceiptTracker::default();
     loop {
         tokio::select! {
             outgoing = rx.recv() => {
                 match outgoing {
                     Some(frame) => {
+                        receipts.sending(&frame);
                         sink.send(WsMessage::Text(to_json(&frame)))
                             .await
                             .map_err(|e| format!("send failed: {e}"))?;
@@ -223,6 +271,7 @@ async fn serve_connection(
                     _ => continue,
                 };
                 match serde_json::from_str::<ServerFrame>(&text) {
+                    Ok(ServerFrame::Pong) => confirm_read_receipts(app, &receipts.answered()),
                     Ok(frame) => {
                         if let Some(fatal) = handle_server_frame(app, frame) {
                             return Err(fatal);
@@ -236,9 +285,13 @@ async fn serve_connection(
                     return Err("the relay stopped answering".into());
                 }
                 awaiting_reply = true;
+                receipts.sending(&ClientFrame::Ping);
                 sink.send(WsMessage::Text(to_json(&ClientFrame::Ping)))
                     .await
                     .map_err(|e| format!("ping failed: {e}"))?;
+                if app.state::<AppState>().relay_full.lock().expect("state lock").is_some() {
+                    offer_waiting(app);
+                }
             }
         }
     }
@@ -257,6 +310,7 @@ fn handle_server_frame(app: &AppHandle, frame: ServerFrame) -> Option<String> {
                     warn!("cannot mark message as sent: {e}");
                 }
             }
+            relay_took(app, &id);
             apply_status_upgrade(app, vec![id], db::STATUS_SENT);
             None
         }
@@ -299,13 +353,73 @@ fn handle_server_frame(app: &AppHandle, frame: ServerFrame) -> Option<String> {
         ServerFrame::Error { code, message } => {
             warn!("relay error frame: {code}: {message}");
             match code.as_str() {
-                // Non-fatal, informational errors.
-                "queue_full" => None,
+                "queue_full" => {
+                    app.state::<AppState>()
+                        .relay_full
+                        .lock()
+                        .expect("state lock")
+                        .get_or_insert_with(String::new);
+                    report_waiting(app);
+                    None
+                }
                 // Everything else (auth_failed, replaced, protocol) tears
                 // the connection down; the outer loop backs off and retries.
                 _ => Some(format!("relay error: {code}")),
             }
         }
+    }
+}
+
+/// Tell the UI how many messages wait for room on the relay. Returns the number.
+fn report_waiting(app: &AppHandle) -> i64 {
+    let Ok(session) = app.state::<AppState>().current_session() else { return 0 };
+    let count = {
+        let store = session.db.lock().expect("db lock");
+        db::unsent_count(&store.conn, &session.username)
+    };
+    match count {
+        Ok(count) => {
+            let _ = app.emit(EVT_WAITING, count);
+            count
+        }
+        Err(e) => {
+            warn!("cannot count the waiting messages: {e}");
+            0
+        }
+    }
+}
+
+/// Offer the oldest waiting message to a relay that was full.
+fn offer_waiting(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Ok(session) = state.current_session() else { return };
+    let Some(ws) = state.ws_handle() else { return };
+    let oldest = {
+        let store = session.db.lock().expect("db lock");
+        db::unsent(&store.conn, &store.key, &session.username, Some(1))
+    };
+    match oldest.map(|mut messages| messages.pop()) {
+        Ok(Some(m)) => {
+            *state.relay_full.lock().expect("state lock") = Some(m.id.clone());
+            send_envelope(&session, &ws, m.id, &m.content, m.created_at);
+        }
+        Ok(None) => {
+            *state.relay_full.lock().expect("state lock") = None;
+            let _ = app.emit(EVT_WAITING, 0);
+        }
+        Err(e) => warn!("cannot read the waiting messages: {e}"),
+    }
+}
+
+/// The relay took a message. If it was full and this is the one that was offered,
+/// there is room again, so the next one follows.
+fn relay_took(app: &AppHandle, id: &str) {
+    let state = app.state::<AppState>();
+    let Some(offered) = state.relay_full.lock().expect("state lock").clone() else { return };
+    if report_waiting(app) == 0 {
+        *state.relay_full.lock().expect("state lock") = None;
+    } else if offered == id {
+        offer_waiting(app);
     }
 }
 
@@ -426,11 +540,13 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
 
     // Confirm storage for BOTH genuine messages and echoes: the relay holds
     // each message until every device (including your other ones) has stored it.
+    // The read receipt goes first. If the connection breaks before the relay has
+    // both, it delivers the message again, and that repeats the receipt.
     if let Some(ws) = &ws {
-        ws.send(ClientFrame::Stored { ids: vec![envelope.id.clone()] });
         if acknowledge {
-            ws.send(ClientFrame::ReadAck { to: from, ids: vec![envelope.id] });
+            ws.send(ClientFrame::ReadAck { to: from, ids: vec![envelope.id.clone()] });
         }
+        ws.send(ClientFrame::Stored { ids: vec![envelope.id] });
     }
     if !is_new {
         return;
@@ -468,7 +584,7 @@ pub fn go_ready(app: &AppHandle) {
             db::resend_unread(&store.conn, &session.username)?;
             db::set_setting(&store.conn, "relay_id", relay_id.as_deref().unwrap_or(""))?;
         }
-        db::unsent(&store.conn, &store.key, &session.username)
+        db::unsent(&store.conn, &store.key, &session.username, None)
     })();
     match unsent {
         Ok(messages) => {
@@ -498,9 +614,10 @@ pub fn send_envelope(session: &Session, ws: &WsHandle, id: String, content: &str
     }
 }
 
-/// Send read receipts for everything on screen that has none yet. Nothing is
-/// marked while the person is away or the relay is unreachable; this runs again
-/// when either changes.
+/// Send read receipts for everything on screen that has none yet. They count as
+/// sent once the relay has answered the ping behind them. Nothing happens while
+/// the person is away or the relay is unreachable; this runs again when either
+/// changes.
 pub fn send_read_receipts(app: &AppHandle) {
     let state = app.state::<AppState>();
     if !state.is_reading() {
@@ -508,16 +625,32 @@ pub fn send_read_receipts(app: &AppHandle) {
     }
     let Ok(session) = state.current_session() else { return };
     let Some(ws) = state.ws_handle().filter(WsHandle::is_connected) else { return };
-    let store = session.db.lock().expect("db lock");
-    let result = db::unacked_incoming_ids(&store.conn, &session.username).and_then(|ids| {
-        // The relay ignores receipts with more than 4096 ids.
-        for chunk in ids.chunks(1000) {
-            ws.send(ClientFrame::ReadAck { to: session.peer_username.clone(), ids: chunk.to_vec() });
+    let unread = {
+        let store = session.db.lock().expect("db lock");
+        db::unacked_incoming_ids(&store.conn, &session.username)
+    };
+    match unread {
+        Ok(ids) if ids.is_empty() => {}
+        Ok(ids) => {
+            // The relay ignores receipts with more than 4096 ids.
+            for chunk in ids.chunks(1000) {
+                ws.send(ClientFrame::ReadAck { to: session.peer_username.clone(), ids: chunk.to_vec() });
+            }
+            ws.send(ClientFrame::Ping);
         }
-        db::mark_read_acked(&store.conn, &ids)
-    });
-    if let Err(e) = result {
-        warn!("cannot send read receipts: {e}");
+        Err(e) => warn!("cannot read what needs a read receipt: {e}"),
+    }
+}
+
+/// The relay has the read receipts for these messages.
+fn confirm_read_receipts(app: &AppHandle, ids: &[String]) {
+    if ids.is_empty() {
+        return;
+    }
+    let Ok(session) = app.state::<AppState>().current_session() else { return };
+    let store = session.db.lock().expect("db lock");
+    if let Err(e) = db::mark_read_acked(&store.conn, ids) {
+        warn!("cannot mark read receipts as sent: {e}");
     }
 }
 
@@ -540,4 +673,30 @@ pub fn peer_last_seen(app: &AppHandle) -> Option<i64> {
         .ok()
         .flatten()
         .and_then(|v| v.parse().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn receipt(id: &str) -> ClientFrame {
+        ClientFrame::ReadAck { to: "beta".into(), ids: vec![id.into()] }
+    }
+
+    #[test]
+    fn a_receipt_counts_only_after_a_later_ping_is_answered() {
+        let mut tracker = ReceiptTracker::default();
+        tracker.sending(&ClientFrame::Ping);
+        tracker.sending(&receipt("m1"));
+        tracker.sending(&receipt(TYPING_ID));
+        // This answers the ping from before the receipt and proves nothing.
+        assert!(tracker.answered().is_empty());
+        tracker.sending(&ClientFrame::Ping);
+        tracker.sending(&receipt("m2"));
+        assert_eq!(tracker.answered(), ["m1"]);
+        tracker.sending(&receipt("m3"));
+        tracker.sending(&ClientFrame::Ping);
+        assert_eq!(tracker.answered(), ["m2", "m3"]);
+        assert!(tracker.sent.is_empty());
+    }
 }

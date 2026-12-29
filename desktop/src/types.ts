@@ -27,6 +27,8 @@ export interface LoginResult {
   unreadCount: number;
   peerPresence: PresenceState;
   connected: boolean;
+  /** Messages that wait because the relay is full. */
+  waiting: number;
 }
 
 /** One page of history, oldest first. */

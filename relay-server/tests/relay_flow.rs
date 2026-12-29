@@ -16,7 +16,7 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 use terminalchat_proto::{ClientFrame, Envelope, PresenceState, ServerFrame};
 use terminalchat_relay::config::{RelayConfig, RelayUser};
-use terminalchat_relay::hub::{self, Hub};
+use terminalchat_relay::hub::{self, Hub, Limits};
 
 type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -25,6 +25,10 @@ fn token_digest(token: &str) -> String {
 }
 
 async fn boot_relay() -> String {
+    boot_relay_with(Limits::default()).await
+}
+
+async fn boot_relay_with(limits: Limits) -> String {
     let config = RelayConfig {
         bind: "127.0.0.1:0".into(),
         users: vec![
@@ -32,7 +36,7 @@ async fn boot_relay() -> String {
             RelayUser { username: "beta".into(), token_sha256: token_digest("token-beta") },
         ],
     };
-    let hub = Arc::new(Hub::new(config));
+    let hub = Arc::new(Hub::with_limits(config, limits));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -307,6 +311,77 @@ async fn retains_until_all_devices_store() {
     send(&mut beta_fresh, ClientFrame::Ping).await;
     let frame = recv_until(&mut beta_fresh, |f| matches!(f, ServerFrame::Pong | ServerFrame::Message { .. })).await;
     assert!(matches!(frame, ServerFrame::Pong), "message should have been deleted after every device stored it");
+}
+
+/// Send one message and tell whether the relay took it.
+async fn accepts(sock: &mut Socket, id: &str) -> bool {
+    let envelope = Envelope {
+        id: id.into(),
+        nonce: "bm9uY2U=".into(),
+        ciphertext: "Y2lwaGVy".into(),
+        sent_at: 1000,
+    };
+    send(sock, ClientFrame::Send { to: "beta".into(), envelope }).await;
+    let answer = recv_until(sock, |f| matches!(f, ServerFrame::Receipt { .. } | ServerFrame::Error { .. })).await;
+    match answer {
+        ServerFrame::Error { code, .. } => {
+            assert_eq!(code, "queue_full");
+            false
+        }
+        _ => true,
+    }
+}
+
+/// Receive the next messages, which must be these, and confirm they are stored.
+async fn store(sock: &mut Socket, expected: &[&str]) {
+    for id in expected {
+        recv_until(sock, |f| matches!(f, ServerFrame::Message { envelope, .. } if envelope.id == *id)).await;
+    }
+    send(sock, ClientFrame::Stored { ids: expected.iter().map(|id| id.to_string()).collect() }).await;
+    // The answer to a ping means the relay is done with everything before it.
+    send(sock, ClientFrame::Ping).await;
+    recv_until(sock, |f| matches!(f, ServerFrame::Pong)).await;
+}
+
+/// An old phone or a removed install must not fill the queue forever.
+#[tokio::test]
+async fn a_device_that_stays_away_is_forgotten() {
+    let away = Duration::from_millis(600);
+    let url = boot_relay_with(Limits { forget_device_after: away, queue_per_user: 2 }).await;
+    let mut alpha = connect_ready(&url, "alpha", "token-alpha", "alpha-1").await;
+    let mut beta = connect_ready(&url, "beta", "token-beta", "beta-new").await;
+    drop(connect_ready(&url, "beta", "token-beta", "beta-old").await);
+
+    // The old device is still waited for, so the queue fills up.
+    for id in ["m1", "m2"] {
+        assert!(accepts(&mut alpha, id).await);
+        store(&mut beta, &[id]).await;
+    }
+    assert!(!accepts(&mut alpha, "m3").await);
+
+    // Later it is not. The new one was connected all along and still counts.
+    tokio::time::sleep(away + Duration::from_millis(200)).await;
+    for id in ["m3", "m4", "m5", "m6"] {
+        assert!(accepts(&mut alpha, id).await, "{id} must be accepted");
+        store(&mut beta, &[id]).await;
+    }
+}
+
+/// Forgetting the only device of a person must not lose their messages.
+#[tokio::test]
+async fn messages_wait_for_a_person_who_was_away_for_long() {
+    let away = Duration::from_millis(200);
+    let url = boot_relay_with(Limits { forget_device_after: away, queue_per_user: 2 }).await;
+    let mut alpha = connect_ready(&url, "alpha", "token-alpha", "alpha-1").await;
+    drop(connect_ready(&url, "beta", "token-beta", "beta-1").await);
+    assert!(accepts(&mut alpha, "m1").await);
+    tokio::time::sleep(away * 2).await;
+    assert!(accepts(&mut alpha, "m2").await);
+    assert!(!accepts(&mut alpha, "m3").await, "nothing may be dropped to make room");
+
+    let mut beta = connect_ready(&url, "beta", "token-beta", "beta-1").await;
+    store(&mut beta, &["m1", "m2"]).await;
+    assert!(accepts(&mut alpha, "m3").await);
 }
 
 #[tokio::test]

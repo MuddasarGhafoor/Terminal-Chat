@@ -6,13 +6,14 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Smile, SendHorizontal, Type, X } from "lucide-react";
+import { waitingText } from "@shared/console";
 import { parseMessageContent, replyPreview } from "@shared/messageText";
 import { FORMATS, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
 import type { Theme } from "../types";
 import { EmojiPicker } from "./EmojiPicker";
 
 export function Composer(props: ComposerProps & { theme: Theme }) {
-  const { theme, peerName, target, onCancelTarget, error } = props;
+  const { theme, peerName, target, onCancelTarget, error, waiting } = props;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { text, type, busy, editing, submit, insert, applyFormat, formatKey } = useComposer(props, textareaRef);
   const [popover, setPopover] = useState<"emoji" | "format" | null>(null);
@@ -88,6 +89,12 @@ export function Composer(props: ComposerProps & { theme: Theme }) {
               {format.keys && <span className="menu__keys">{format.keys}</span>}
             </button>
           ))}
+        </div>
+      )}
+
+      {waiting > 0 && (
+        <div className="composer__notice" role="status">
+          {waitingText(waiting)}
         </div>
       )}
 

@@ -74,6 +74,8 @@ pub struct LoginResult {
     pub unread_count: i64,
     pub peer_presence: String,
     pub connected: bool,
+    /// Messages that wait because the relay is full.
+    pub waiting: i64,
 }
 
 #[derive(Serialize)]
@@ -209,6 +211,11 @@ fn login_result(state: &AppState, session: &Session) -> AppResult<LoginResult> {
         unread_count,
         peer_presence: state.peer_presence().as_str().to_string(),
         connected: state.ws_handle().is_some_and(|ws| ws.is_connected()),
+        waiting: if state.relay_full.lock().expect("state lock").is_some() {
+            db::unsent_count(&store.conn, &session.username)?
+        } else {
+            0
+        },
     })
 }
 

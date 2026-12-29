@@ -19,6 +19,8 @@ export interface ComposerProps {
   /** Called now and then while typing. */
   onTyping: () => void;
   error: string | null;
+  /** Messages that wait because the relay is full. */
+  waiting: number;
 }
 
 export const MAX_CHARS = 8000;

@@ -17,9 +17,12 @@
 //!
 //! "Known" means a device that has authenticated locally (sent `Ready`) at
 //! least once since the relay started - i.e. a real, logged-in device with a
-//! local store to sync to. Since the relay keeps everything in RAM, a restart
-//! forgets known devices and the message log (clients re-establish state on
-//! reconnect); this is the documented trade-off of a zero-persistence relay.
+//! local store to sync to. A device that has not connected for 30 days is
+//! forgotten (see [`Limits`]): otherwise an old phone or a removed install would
+//! keep every message here until the queue is full. Since the relay keeps
+//! everything in RAM, a restart forgets known devices and the message log
+//! (clients re-establish state on reconnect); this is the documented trade-off
+//! of a zero-persistence relay.
 //!
 //! All state is protected by a single std Mutex; the lock is never held across
 //! an await point (outbound frames go through unbounded channels, which are
@@ -29,7 +32,7 @@ use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::{SinkExt, StreamExt};
@@ -56,6 +59,24 @@ const READ_TIMEOUT: Duration = Duration::from_secs(120);
 /// (desktop + phone); beyond this the oldest connection is evicted so a
 /// misbehaving client cannot grow the connection list without bound.
 const MAX_CONNS_PER_USER: usize = 8;
+
+/// How much the relay holds on to, and for how long.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// A device that has not been connected for this long is no longer waited for.
+    pub forget_device_after: Duration,
+    /// Most messages kept for one recipient.
+    pub queue_per_user: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            forget_device_after: Duration::from_secs(30 * 24 * 60 * 60),
+            queue_per_user: MAX_QUEUE_PER_USER,
+        }
+    }
+}
 
 /// A message parked in the conversation log. It is deleted only once every
 /// target device (see [`fully_stored`]) has confirmed storage.
@@ -88,8 +109,9 @@ struct UserState {
     /// Every live device for this user. Empty means the user is offline.
     conns: Vec<Conn>,
     /// Device ids that have authenticated at least once since the relay
-    /// started. A message must be stored by all of these before it is dropped.
-    known_devices: HashSet<String>,
+    /// started, and when each was last connected. A message must be stored by
+    /// all of these before it is dropped.
+    known_devices: HashMap<String, Instant>,
     /// Delivery receipts waiting for this user (for messages they sent).
     pending_delivered: Vec<String>,
     /// Read receipts waiting for this user (for messages they sent).
@@ -106,6 +128,7 @@ struct HubState {
 
 pub struct Hub {
     config: RelayConfig,
+    limits: Limits,
     state: Mutex<HubState>,
     next_conn_id: AtomicU64,
     /// Random per run; see `ServerFrame::Welcome::relay_id`.
@@ -114,12 +137,17 @@ pub struct Hub {
 
 impl Hub {
     pub fn new(config: RelayConfig) -> Self {
+        Self::with_limits(config, Limits::default())
+    }
+
+    pub fn with_limits(config: RelayConfig, limits: Limits) -> Self {
         let mut users = HashMap::new();
         for user in &config.users {
             users.insert(user.username.clone(), UserState::default());
         }
         Hub {
             config,
+            limits,
             state: Mutex::new(HubState { users, messages: Vec::new() }),
             next_conn_id: AtomicU64::new(1),
             relay_id: uuid::Uuid::new_v4().to_string(),
@@ -218,15 +246,23 @@ fn fully_stored(users: &HashMap<String, UserState>, m: &QueuedMessage) -> bool {
     }
     let from_known = &users.get(&m.from).expect("known user").known_devices;
     to_known
-        .iter()
-        .chain(from_known.iter())
+        .keys()
+        .chain(from_known.keys())
         .filter(|d| **d != m.sender_device)
         .all(|d| m.stored_by.contains(d))
 }
 
-/// Drop every message whose target devices have all confirmed storage.
-fn prune_messages(state: &mut HubState) {
+/// Forget devices that stayed away too long, then drop every message whose
+/// target devices have all confirmed storage. Someone whose only device was
+/// forgotten loses nothing: without a known device their messages are kept.
+fn prune_messages(state: &mut HubState, limits: &Limits) {
     let HubState { users, messages } = state;
+    for UserState { conns, known_devices, .. } in users.values_mut() {
+        known_devices.retain(|id, last_connected| {
+            last_connected.elapsed() < limits.forget_device_after
+                || conns.iter().any(|c| c.device_id == *id)
+        });
+    }
     messages.retain(|m| !fully_stored(users, m));
 }
 
@@ -341,6 +377,10 @@ pub async fn handle_connection(hub: Arc<Hub>, stream: TcpStream, addr: SocketAdd
                 }
             });
             user.conns.push(conn);
+            // It is back, so it is waited for again from now on.
+            if let Some(last_connected) = user.known_devices.get_mut(&device_id) {
+                *last_connected = Instant::now();
+            }
             // Evict the oldest device if a client somehow exceeds the cap.
             while user.conns.len() > MAX_CONNS_PER_USER {
                 let old = user.conns.remove(0);
@@ -402,6 +442,9 @@ pub async fn handle_connection(hub: Arc<Hub>, stream: TcpStream, addr: SocketAdd
             let user = state.users.get_mut(&username).expect("known user");
             let before = user.conns.len();
             user.conns.retain(|c| c.id != conn_id);
+            if let Some(last_connected) = user.known_devices.get_mut(&device_id) {
+                *last_connected = Instant::now();
+            }
             user.conns.len() != before
         };
         if removed {
@@ -529,7 +572,7 @@ fn handle_frame(
             // receipts, and (re)deliver every message it still needs.
             let (pending_delivered, pending_read) = {
                 let user = state.users.get_mut(username).expect("known user");
-                user.known_devices.insert(device_id.to_string());
+                user.known_devices.insert(device_id.to_string(), Instant::now());
                 if let Some(conn) = user.conns.iter_mut().find(|c| c.id == conn_id) {
                     conn.ready = true;
                 }
@@ -586,9 +629,13 @@ fn handle_frame(
                 state.users.get(&to).map(|p| !p.conns.is_empty()).unwrap_or(false);
 
             if !already_queued {
-                let queued_for_peer =
-                    state.messages.iter().filter(|m| m.to == to).count();
-                if queued_for_peer >= MAX_QUEUE_PER_USER {
+                let queue_full = |state: &HubState| {
+                    state.messages.iter().filter(|m| m.to == to).count() >= hub.limits.queue_per_user
+                };
+                if queue_full(&state) {
+                    prune_messages(&mut state, &hub.limits);
+                }
+                if queue_full(&state) {
                     if let Some(conn) = state
                         .users
                         .get(username)
@@ -673,7 +720,7 @@ fn handle_frame(
                     m.stored_by.insert(device_id.to_string());
                 }
             }
-            prune_messages(&mut state);
+            prune_messages(&mut state, &hub.limits);
         }
     }
     Ok(())

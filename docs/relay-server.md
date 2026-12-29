@@ -38,7 +38,8 @@ usable token and no message content is exposed.
   and echoes it to the sender's *other* devices so a person's screens stay in sync.
 - **Store-and-forward.** Holds a message in memory until **every known device** of
   both users has confirmed it is stored, then drops it. A device that was offline
-  when the message was sent still receives it when it reconnects. See the
+  when the message was sent still receives it when it reconnects. A device that has
+  not been connected for 30 days is no longer waited for. See the
   store-and-forward section of [architecture.md](architecture.md).
 - **Receipts.** Relays delivery and read acknowledgements back to all of the
   sender's devices, driving the `✓ / ✓✓ / ✓✓✓` ticks.

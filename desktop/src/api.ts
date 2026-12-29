@@ -125,6 +125,7 @@ export const events = {
   CONNECTION: "tc:connection",
   PEER_PRESENCE: "tc:peer-presence",
   TYPING: "tc:typing",
+  WAITING: "tc:waiting",
 } as const;
 
 export const on = {
@@ -149,4 +150,8 @@ export const on = {
 
   /** The other person is typing right now. */
   typing: (cb: () => void): Promise<UnlistenFn> => listen(events.TYPING, () => cb()),
+
+  /** How many messages wait because the relay is full; 0 when none do any more. */
+  waiting: (cb: (count: number) => void): Promise<UnlistenFn> =>
+    listen<number>(events.WAITING, (e) => cb(e.payload)),
 };

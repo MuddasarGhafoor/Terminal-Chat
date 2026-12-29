@@ -71,6 +71,9 @@ pub struct AppState {
     pub window_focused: AtomicBool,
     /// The relay run we are connected to (see `ServerFrame::Welcome`).
     pub relay_id: Mutex<Option<String>>,
+    /// Set while the relay has no room for more messages: the id of the waiting
+    /// message that was offered to it last (empty before the first try).
+    pub relay_full: Mutex<Option<String>>,
     /// Signalled when the setup screen has written an account.
     pub config_ready: Notify,
     /// Folder of the last file this app saved, for "Show in folder".
@@ -93,6 +96,7 @@ impl AppState {
             checking_password: tokio::sync::Mutex::new(()),
             window_focused: AtomicBool::new(false),
             relay_id: Mutex::new(None),
+            relay_full: Mutex::new(None),
             config_ready: Notify::new(),
             last_saved: Mutex::new(None),
             device_id: Mutex::new(String::new()),

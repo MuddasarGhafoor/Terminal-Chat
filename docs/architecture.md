@@ -174,6 +174,13 @@ the message until **every device that should get it has stored it.**
   a phone that was switched off when the message was sent still receives it when
   it next connects. Every device that stores a message - including a sibling
   receiving a self-echo - sends `Stored`.
+- A device that has not been connected for **30 days** is forgotten, so an old phone
+  or a removed install does not hold messages back forever. If it does come back, it
+  misses what the other devices already stored. The messages of a person whose
+  *only* device was away are kept.
+- The relay keeps at most 10,000 messages per person and refuses more
+  (`queue_full`). The desktop app then says so in the chat, offers its oldest waiting
+  message again every 30 seconds, and sends the rest once there is room.
 
 **Example.** Alpha's desktop sends while Beta's desktop is online but both phones
 are off. The message is delivered to and stored on Beta's desktop, yet the relay
@@ -188,9 +195,14 @@ When the relay does restart, clients notice it by the run id in `Welcome` and se
 every message the other person has not read once more. Known messages are ignored on
 arrival, so nothing is lost or shown twice.
 
-This behavior is covered by the `multi_device_fanout_and_presence` and
-`retains_until_all_devices_store` integration tests in
-`relay-server/tests/relay_flow.rs`.
+This behavior is covered by the integration tests in
+`relay-server/tests/relay_flow.rs`, such as `retains_until_all_devices_store` and
+`a_device_that_stays_away_is_forgotten`.
+
+**Read receipts** have no answer of their own. The desktop app sends a ping behind
+them and counts them as sent only when that ping is answered. If the connection was
+already dead, for example right after the computer woke up, they are sent again after
+the reconnect.
 
 ---
 

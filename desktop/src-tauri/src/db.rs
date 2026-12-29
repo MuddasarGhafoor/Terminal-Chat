@@ -662,15 +662,24 @@ pub fn resend_unread(conn: &Connection, local_username: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Everything that still has to be handed to the relay, oldest first. A
-/// message deleted for everyone is skipped; its deletion is a row of its own.
-pub fn unsent(conn: &Connection, db_key: &[u8; 32], local_username: &str) -> AppResult<Vec<Outgoing>> {
+/// What still has to be handed to the relay, oldest first, at most `limit` of
+/// it. A message deleted for everyone is skipped; its deletion is a row of its own.
+pub fn unsent(
+    conn: &Connection,
+    db_key: &[u8; 32],
+    local_username: &str,
+    limit: Option<u32>,
+) -> AppResult<Vec<Outgoing>> {
     let rows: Vec<(String, Vec<u8>, i64)> = conn
         .prepare(
             "SELECT id, content, created_at FROM messages
-             WHERE sender = ?1 AND needs_send = 1 AND deleted = 0 ORDER BY created_at ASC, id ASC",
+             WHERE sender = ?1 AND needs_send = 1 AND deleted = 0
+             ORDER BY created_at ASC, id ASC LIMIT ?2",
         )?
-        .query_map(params![local_username], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        // SQLite reads -1 as "no limit".
+        .query_map(params![local_username, limit.map_or(-1, i64::from)], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
         .collect::<Result<_, _>>()?;
     let mut result = Vec::new();
     for (id, blob, created_at) in rows {
@@ -680,6 +689,15 @@ pub fn unsent(conn: &Connection, db_key: &[u8; 32], local_username: &str) -> App
         }
     }
     Ok(result)
+}
+
+/// How many messages and changes still have to be handed to the relay.
+pub fn unsent_count(conn: &Connection, local_username: &str) -> AppResult<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM messages WHERE sender = ?1 AND needs_send = 1 AND deleted = 0",
+        params![local_username],
+        |r| r.get(0),
+    )?)
 }
 
 /// Whether a read receipt was already sent for this incoming message.
@@ -835,10 +853,14 @@ pub fn first_unread(conn: &Connection, local_username: &str) -> AppResult<Option
         .optional()?)
 }
 
+/// The relay has the read receipts for these messages.
 pub fn mark_read_acked(conn: &Connection, ids: &[String]) -> AppResult<()> {
+    // One step for all of them: each step on its own waits for the disk.
+    let tx = conn.unchecked_transaction()?;
     for id in ids {
-        conn.execute("UPDATE messages SET read_acked = 1 WHERE id = ?1", params![id])?;
+        tx.execute("UPDATE messages SET read_acked = 1 WHERE id = ?1", params![id])?;
     }
+    tx.commit()?;
     Ok(())
 }
 
@@ -983,11 +1005,27 @@ mod tests {
         }
         upgrade_status(&conn, &["m1".into()], STATUS_READ).unwrap();
         upgrade_status(&conn, &["m2".into()], STATUS_DELIVERED).unwrap();
-        assert!(unsent(&conn, &KEY, "alpha").unwrap().is_empty());
+        assert!(unsent(&conn, &KEY, "alpha", None).unwrap().is_empty());
         resend_unread(&conn, "alpha").unwrap();
-        let ids: Vec<_> = unsent(&conn, &KEY, "alpha").unwrap().into_iter().map(|m| m.id).collect();
+        let ids: Vec<_> = unsent(&conn, &KEY, "alpha", None).unwrap().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["m2", "m3"]);
         drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn waiting_messages_are_counted_and_offered_oldest_first() {
+        let (dir, conn) = open_test("waiting");
+        for (id, at) in [("m2", 2), ("m1", 1), ("m3", 3)] {
+            add(&conn, id, "alpha", "hello", at);
+        }
+        add(&conn, "in", "beta", "hi", 0);
+        let oldest = || unsent(&conn, &KEY, "alpha", Some(1)).unwrap().pop().map(|m| m.id);
+        assert_eq!((unsent_count(&conn, "alpha").unwrap(), oldest().as_deref()), (3, Some("m1")));
+        for id in ["m1", "m2", "m3"] {
+            mark_sent(&conn, id).unwrap();
+        }
+        assert_eq!((unsent_count(&conn, "alpha").unwrap(), oldest()), (0, None));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1013,7 +1051,7 @@ mod tests {
         let conn = open(&path, "alpha", "beta", "pa", "pb").unwrap();
         assert_eq!(texts(&conn), ["m1", "m2"]);
         // Only our own unsent message is queued, not the incoming one.
-        let ids: Vec<_> = unsent(&conn, &KEY, "alpha").unwrap().into_iter().map(|m| m.id).collect();
+        let ids: Vec<_> = unsent(&conn, &KEY, "alpha", None).unwrap().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["m1"]);
         drop(conn);
         let _ = std::fs::remove_dir_all(dir);

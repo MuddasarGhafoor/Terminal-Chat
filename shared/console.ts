@@ -73,6 +73,10 @@ export const unknownStart = (word: string) => [
 export const waitText = (seconds: number) =>
   `Too many attempts. Try again in ${Math.floor(seconds / 60)}:${two(seconds % 60)}.`;
 
+/** Shown above the typing line while the relay has no room for more messages. */
+export const waitingText = (count: number) =>
+  `The relay is full. ${count === 1 ? "1 message is" : `${count} messages are`} waiting and will be sent automatically.`;
+
 /** Finish the word when only one command starts like it. */
 export function completeStart(line: string): string {
   return completeFrom(START_HELP.map(([use]) => use), line);

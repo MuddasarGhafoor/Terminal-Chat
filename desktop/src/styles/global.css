@@ -1120,6 +1120,10 @@ ul.auth-box__text {
   color: var(--danger);
   font-size: 13px;
 }
+.composer__notice {
+  color: var(--fg-dim);
+  font-size: 13px;
+}
 .composer__buttons {
   display: flex;
 }

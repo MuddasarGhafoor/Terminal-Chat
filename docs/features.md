@@ -109,7 +109,8 @@ encryption, and the relay.
   no flicker when they switch devices.
 - **Delivered when every device has it.** The relay keeps a message until *all* of
   the recipient's known devices have received and stored it. If a phone is off
-  when a message is sent, it still gets the message the next time it connects.
+  when a message is sent, it still gets the message the next time it connects. A
+  device that stays away for more than 30 days is no longer waited for.
 
 ## Message display
 
@@ -177,6 +178,9 @@ encryption, and the relay.
 - **Automatic reconnect** to the relay; a dropped connection shows "Connecting…"
   and recovers on its own without leaving the chat. A connection that died without
   an error is noticed within a minute.
+- **A full relay is no dead end (desktop only).** If the relay has no room for more
+  messages, a line in the chat says how many are waiting. They are sent
+  automatically as soon as there is room.
 
 ## Deliberate non-features
 

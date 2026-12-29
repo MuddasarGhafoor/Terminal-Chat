@@ -10,6 +10,7 @@
 //   tc:connection     -> reflect relay connectivity
 //   tc:peer-presence  -> update the peer's presence in the top bar
 //   tc:typing         -> show "typing" there for a moment
+//   tc:waiting        -> say that messages wait for room on the relay
 //
 // A dropped connection never leaves chat: the backend reconnects by itself.
 
@@ -98,6 +99,7 @@ export function Chat({
   const [pinRevision, setPinRevision] = useState(0);
   const [unread, setUnread] = useState<Unread | null>(null);
   const [typing, setTyping] = useState(false);
+  const [waiting, setWaiting] = useState(session.waiting);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [target, setTarget] = useState<ComposeTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -227,6 +229,7 @@ export function Chat({
         window.clearTimeout(typingTimer);
         typingTimer = window.setTimeout(() => setTyping(false), TYPING_MS);
       }),
+      on.waiting(setWaiting),
     ]);
     void subscriptions.then(() => {
       if (!alive) return;
@@ -487,6 +490,7 @@ export function Chat({
     draftRef,
     onTyping: sendTyping,
     error,
+    waiting,
   };
 
   return (

@@ -3,7 +3,14 @@
 // as /search and /settings (see shared/console.ts).
 
 import { useEffect, useRef, useState } from "react";
-import { chatHelp, completeChat, inputPrompt, parseChat, type ChatCommand } from "@shared/console";
+import {
+  chatHelp,
+  completeChat,
+  inputPrompt,
+  parseChat,
+  waitingText,
+  type ChatCommand,
+} from "@shared/console";
 import { parseMessageContent, replyPreview } from "@shared/messageText";
 import { MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
 import type { LineStyle, Theme } from "../types";
@@ -22,7 +29,7 @@ interface TerminalInputProps extends ComposerProps {
 }
 
 export function TerminalInput(props: TerminalInputProps) {
-  const { userName, peerName, target, onCancelTarget, lineStyle, theme, error, onCommand } = props;
+  const { userName, peerName, target, onCancelTarget, lineStyle, theme, error, waiting, onCommand } = props;
   const fieldRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const { text, type, editing, submit, insert, formatKey } = useComposer(props, fieldRef);
   /** The answer to the last command. */
@@ -82,6 +89,11 @@ export function TerminalInput(props: TerminalInputProps) {
 
   return (
     <div className="line-input">
+      {waiting > 0 && (
+        <div className="line-input__output" role="status">
+          {waitingText(waiting)}
+        </div>
+      )}
       {output && (
         <div className={`line-input__output ${output.error ? "is-error" : ""}`} role="status">
           {output.lines.join("\n")}
