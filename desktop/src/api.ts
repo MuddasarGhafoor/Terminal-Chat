@@ -88,6 +88,10 @@ export const api = {
 
   setLockWithSystem: (enabled: boolean) => invoke<void>("set_lock_with_system", { enabled }),
 
+  setHideFromCapture: (enabled: boolean) => invoke<void>("set_hide_from_capture", { enabled }),
+
+  setAutoBackup: (enabled: boolean) => invoke<void>("set_auto_backup", { enabled }),
+
   setStartWithSystem: (enabled: boolean) => invoke<void>("set_start_with_system", { enabled }),
 
   setPanicKey: (key: PanicKey) => invoke<void>("set_panic_key", { key }),
@@ -101,8 +105,8 @@ export const api = {
   importBackup: (content: string, password: string) =>
     invoke<number>("import_backup", { content, password }),
 
-  /** Show the last file this app saved in the file manager. */
-  showSavedFile: () => invoke<void>("show_saved_file"),
+  /** Show the last saved file, the newest automatic backup or the log in the file manager. */
+  showFile: (file: "saved" | "backup" | "log") => invoke<void>("show_file", { file }),
 
   /** Create both accounts; returns the folder with the files to hand out. */
   createAccounts: (accounts: NewAccounts) => invoke<string>("create_accounts", { accounts }),

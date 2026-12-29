@@ -22,6 +22,7 @@ export interface LoginResult {
   accent: string | null;
   textSize: string | null;
   lineStyle: string | null;
+  clock: string | null;
   /** The first message that came in since the chat was last open. */
   firstUnreadId: string | null;
   unreadCount: number;
@@ -45,6 +46,11 @@ export interface DeviceOptions {
   /** Locking Windows locks the chat too. */
   lockWithSystem: boolean;
   startWithSystem: boolean;
+  /** Keep the window out of screenshots, recordings and screen sharing. */
+  hideFromCapture: boolean;
+  autoBackup: boolean;
+  /** When the newest automatic backup was made. */
+  lastBackup: number | null;
   panicKey: PanicKey;
 }
 

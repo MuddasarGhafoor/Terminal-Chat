@@ -81,9 +81,12 @@ desktop/
         ├── control.rs     #   edits, deletions, reactions and pins inside the encrypted content
         ├── setup.rs       #   first-run setup (create both accounts / read a setup file)
         ├── backup.rs      #   encrypted backup file
+        ├── auto_backup.rs #   backups at midnight and on closing
         ├── window.rs      #   show/hide the window, tray icon
         ├── settings.rs    #   settings of this device
         ├── notifications.rs#  content-free notifications
+        ├── badge.rs       #   number of new messages on the icons
+        ├── log_file.rs    #   log file with technical events
         ├── shortcut.rs    #   the panic key
         ├── system_lock.rs #   locks the chat together with Windows
         ├── state.rs       #   in-memory app state (session, relay handle, presence, prefs)

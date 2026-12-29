@@ -18,23 +18,26 @@ use terminalchat_proto::{ClientFrame, PresenceState, MAX_HEADER_CHARS, MAX_MESSA
 
 use crate::account;
 use crate::attempts;
+use crate::auto_backup;
 use crate::backup;
 use crate::config::{self, LoadedConfig};
 use crate::control;
 use crate::crypto;
 use crate::db::{self, MessageDto, MessagePage, NewMessage, Store};
 use crate::error::{AppError, AppResult};
+use crate::log_file;
 use crate::settings::{self, PanicKey};
 use crate::setup::{self, NewAccounts};
 use crate::shortcut;
 use crate::state::{AppState, Session};
+use crate::window;
 use crate::ws_client;
 
 /// Delay applied after every failed authentication attempt (anti-bruteforce).
 const AUTH_FAILURE_DELAY: Duration = Duration::from_millis(750);
 
 /// Settings keys the frontend is allowed to touch.
-const ALLOWED_SETTINGS: &[&str] = &["theme", "accent", "text_size", "line_style", "auto_lock_minutes"];
+const ALLOWED_SETTINGS: &[&str] = &["theme", "accent", "text_size", "line_style", "clock", "auto_lock_minutes"];
 
 /// Largest page of history the UI can ask for.
 const MAX_PAGE: usize = 500;
@@ -69,6 +72,7 @@ pub struct LoginResult {
     pub accent: Option<String>,
     pub text_size: Option<String>,
     pub line_style: Option<String>,
+    pub clock: Option<String>,
     /// The first message that came in since the chat was last open.
     pub first_unread_id: Option<String>,
     pub unread_count: i64,
@@ -93,6 +97,10 @@ pub struct DeviceOptions {
     pub close_to_tray: bool,
     pub lock_with_system: bool,
     pub start_with_system: bool,
+    pub hide_from_capture: bool,
+    pub auto_backup: bool,
+    /// When the newest automatic backup was made, in ms since the epoch.
+    pub last_backup: Option<i64>,
     pub panic_key: PanicKey,
 }
 
@@ -208,6 +216,7 @@ fn login_result(state: &AppState, session: &Session) -> AppResult<LoginResult> {
         accent: setting("accent")?,
         text_size: setting("text_size")?,
         line_style: setting("line_style")?,
+        clock: setting("clock")?,
         first_unread_id,
         unread_count,
         peer_presence: state.peer_presence().as_str().to_string(),
@@ -483,7 +492,8 @@ async fn run_blocking<T: Send + 'static>(
         .map_err(|e| AppError::Internal(e.to_string()))?
 }
 
-/// Delete the local conversation history. Requires password re-confirmation.
+/// Delete the local conversation history and its automatic backups. Requires
+/// password re-confirmation.
 /// Never touches the peer's history.
 #[tauri::command]
 pub async fn delete_chat(
@@ -494,8 +504,11 @@ pub async fn delete_chat(
     let session = state.current_session()?;
     check_password(&app, &state, &password).await?;
 
-    let store = session.db.lock().expect("db lock");
-    db::delete_all_messages(&store.conn)?;
+    {
+        let store = session.db.lock().expect("db lock");
+        db::delete_all_messages(&store.conn)?;
+    }
+    auto_backup::delete_all(&app, &session.username)?;
     info!("local conversation history deleted");
     Ok(())
 }
@@ -535,11 +548,19 @@ pub fn set_notifications_enabled(app: AppHandle, enabled: bool) {
 
 #[tauri::command]
 pub fn get_device_options(app: AppHandle, state: State<'_, AppState>) -> DeviceOptions {
+    let settings = state.device_settings();
+    let last_backup = auto_backup::newest(&app)
+        .and_then(|file| file.metadata().ok()?.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since| since.as_millis() as i64);
     DeviceOptions {
-        close_to_tray: state.device_settings().close_to_tray,
-        lock_with_system: state.device_settings().lock_with_system,
+        close_to_tray: settings.close_to_tray,
+        lock_with_system: settings.lock_with_system,
         start_with_system: app.autolaunch().is_enabled().unwrap_or(false),
-        panic_key: state.device_settings().panic_key,
+        hide_from_capture: settings.hide_from_capture,
+        auto_backup: settings.auto_backup,
+        last_backup,
+        panic_key: settings.panic_key,
     }
 }
 
@@ -558,6 +579,17 @@ pub fn set_close_to_tray(app: AppHandle, enabled: bool) {
 #[tauri::command]
 pub fn set_lock_with_system(app: AppHandle, enabled: bool) {
     update_settings(&app, |s| s.lock_with_system = enabled);
+}
+
+#[tauri::command]
+pub fn set_hide_from_capture(app: AppHandle, enabled: bool) {
+    update_settings(&app, |s| s.hide_from_capture = enabled);
+    window::apply_capture_setting(&app);
+}
+
+#[tauri::command]
+pub fn set_auto_backup(app: AppHandle, enabled: bool) {
+    update_settings(&app, |s| s.auto_backup = enabled);
 }
 
 #[tauri::command]
@@ -602,11 +634,25 @@ fn remember_saved(state: &AppState, path: std::path::PathBuf) -> String {
     shown
 }
 
-/// Show the file this app saved last in the file manager.
+/// A file of this app that can be shown in the file manager.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OwnFile {
+    /// The one that was saved last.
+    Saved,
+    /// The newest automatic backup.
+    Backup,
+    Log,
+}
+
 #[tauri::command]
-pub fn show_saved_file(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
-    let path = state.last_saved.lock().expect("state lock").clone();
-    let path = path.ok_or_else(|| AppError::InvalidInput("Nothing was saved yet.".into()))?;
+pub fn show_file(app: AppHandle, state: State<'_, AppState>, file: OwnFile) -> AppResult<()> {
+    let path = match file {
+        OwnFile::Saved => state.last_saved.lock().expect("state lock").clone(),
+        OwnFile::Backup => auto_backup::newest(&app),
+        OwnFile::Log => log_file::path(),
+    };
+    let path = path.ok_or_else(|| AppError::InvalidInput("There is no file yet.".into()))?;
     app.opener()
         .reveal_item_in_dir(path)
         .map_err(|e| AppError::Internal(format!("cannot open the folder: {e}")))

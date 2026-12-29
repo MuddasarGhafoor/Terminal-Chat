@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 use terminalchat_proto::{ClientFrame, PresenceState};
 
 use crate::attempts::Attempts;
+use crate::badge::Unread;
 use crate::config::LoadedConfig;
 use crate::db::Store;
 use crate::error::{AppError, AppResult};
@@ -76,6 +77,8 @@ pub struct AppState {
     pub relay_full: Mutex<Option<String>>,
     /// Signalled when the setup screen has written an account.
     pub config_ready: Notify,
+    /// Shown on the taskbar and tray icons.
+    pub unread: Mutex<Unread>,
     /// Folder of the last file this app saved, for "Show in folder".
     pub last_saved: Mutex<Option<std::path::PathBuf>>,
     /// Stable per-install device id sent to the relay (see device.rs). Resolved
@@ -98,6 +101,7 @@ impl AppState {
             relay_id: Mutex::new(None),
             relay_full: Mutex::new(None),
             config_ready: Notify::new(),
+            unread: Mutex::new(Unread::None),
             last_saved: Mutex::new(None),
             device_id: Mutex::new(String::new()),
         }

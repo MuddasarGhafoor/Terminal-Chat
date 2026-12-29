@@ -1,15 +1,7 @@
 // Date/time formatting helpers for the chat UI (WhatsApp-style).
 
-/** "10:42 PM" - 12-hour clock, shown beneath every bubble. */
-export function formatTime(ms: number): string {
-  const d = new Date(ms);
-  let hours = d.getHours();
-  const minutes = d.getMinutes().toString().padStart(2, "0");
-  const ampm = hours >= 12 ? "PM" : "AM";
-  hours = hours % 12;
-  if (hours === 0) hours = 12;
-  return `${hours}:${minutes} ${ampm}`;
-}
+import { clockTime } from "@shared/console";
+import type { Clock } from "../types";
 
 function startOfDay(ms: number): number {
   const d = new Date(ms);
@@ -44,12 +36,12 @@ export function isDifferentDay(a: number, b: number): boolean {
 }
 
 /** "last seen today at 10:42 PM" / "last seen yesterday…" / "last seen on …". */
-export function formatLastSeen(ms: number | null): string {
+export function formatLastSeen(ms: number | null, clock: Clock): string {
   if (!ms) return "Offline";
   const today = startOfDay(Date.now());
   const day = startOfDay(ms);
   const dayDiff = Math.round((today - day) / 86_400_000);
-  const time = formatTime(ms);
+  const time = clockTime(ms, clock);
   if (dayDiff === 0) return `last seen today at ${time}`;
   if (dayDiff === 1) return `last seen yesterday at ${time}`;
   const date = new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });

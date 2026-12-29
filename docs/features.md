@@ -22,6 +22,9 @@ encryption, and the relay.
   Settings.
 - **Locks with Windows (desktop only).** Locking the computer, with Win+L or because
   it was left alone, locks the chat too. Settings can turn this off.
+- **Hidden from screenshots (desktop only).** A switch in Settings keeps the window out
+  of screenshots, recordings and screen sharing; you still see it yourself. It is off
+  at first.
 - **Tray and startup (desktop only).** Closing the window keeps the app running in
   the tray; a click on its icon brings it back. It can also start with Windows, hidden.
   Only one copy runs at a time.
@@ -50,10 +53,20 @@ encryption, and the relay.
 - **Messages are lines**, and you type the next one right below them; there is no
   message box. A line starts with `Users\alpha\`, with the date and time
   (`12/24/2026|11:27:40\alpha\`), or with `11:27 alpha> `, as you choose in Settings.
+- **Columns (desktop only).** The texts of both people start at the same point, and a
+  long one goes on under itself. Reactions, time and ticks are at the right edge. When
+  you point at a message, the words react, reply and more take the place of its time.
 - **Enter sends.** On desktop Shift+Enter starts a new line and Esc cancels a reply
   or an edit.
-- **Commands** start with a slash. A text that starts with a command is sent by typing
-  `//` first.
+- **Bubbles instead.** The dark and light views show chat bubbles with a message box
+  and buttons. Everything works the same in all views.
+
+## Commands
+
+A line that starts with a slash is an order to the app and is never sent. Commands do
+the same as the buttons. On desktop they work in every view and Tab finishes them, on
+the phone they work in the terminal view. A text that starts with a command is sent by
+typing `//` first.
 
 | Command | What it does |
 | --- | --- |
@@ -66,10 +79,8 @@ encryption, and the relay.
 | `/settings`, `/lock` | Open the settings, or lock the chat |
 | `/help`, `/clear` | Show all commands, or hide them again |
 
-- **Any other message** has the same actions in its menu: right-click it, or press and
-  hold it on the phone.
-- **Bubbles instead.** The dark and light views show chat bubbles with a message box
-  and buttons. Everything works the same in all views.
+Any other message has the same actions in its menu: right-click it, or press and hold
+it on the phone.
 
 ## Messaging
 
@@ -123,10 +134,14 @@ encryption, and the relay.
 - **Formatting.** `*bold*`, `_italic_`, `` `code` `` and blocks between lines of
   three backticks. The message box has buttons for them, and on desktop Ctrl+B,
   Ctrl+I and Ctrl+E work in every view.
+- **Code blocks (desktop only).** A block keeps its indentation, scrolls long lines
+  sideways and has a button that copies only the code. The opening line can name the
+  language, such as ` ```js `. While you type a block, Enter starts a new line with the
+  same indentation and Tab moves the text in; after the closing backticks Enter sends.
 - **"New messages" line.** Opening the chat starts at the first message you have not
   seen. When you scroll up, a button leads back down and counts what came in.
 - **Compact messages.** The time sits beside short messages, so more of them fit.
-- **Search highlighting.** Matches are highlighted inside the bubbles.
+- **Search highlighting.** Matches are highlighted inside the messages.
 
 ## Top bar
 
@@ -135,14 +150,19 @@ encryption, and the relay.
 - **Actions on the right**: Search, Starred messages, Notifications, View (on the
   phone only in the terminal view), Settings, Lock. The terminal view shows them as
   words, the other views as icons.
-- **In-bar search.** Search opens a compact box right inside the top bar and
-  filters/highlights history instantly.
+- **In-bar search.** Search opens a compact box right inside the top bar. The phone
+  shows only the matching messages. The desktop stays in the chat, counts the matches
+  ("1 of 5") and goes from one to the next: Enter to an older one, Shift+Enter to a
+  newer one.
 
 ## Notifications
 
 - **Content-free alerts.** An incoming message shows "New message" - never a name or
   the text - whenever you are not looking at the chat. A click or tap opens the app,
   which still asks for the password when it is locked.
+- **Number on the icon (desktop only).** The icon on the taskbar shows how many messages
+  are new, and the one in the tray gets a red dot. Opening the chat clears both. Before
+  the login the number is not known, so the mark is empty.
 - **Per-device toggle.** The top bar turns notifications on or off
   **for this device only**. It is not synchronized - you can have them on for your
   laptop and off for your phone. Messages still sync; only the alerts are muted.
@@ -159,6 +179,7 @@ encryption, and the relay.
 - **Three views**: terminal (at first), and chat bubbles in dark or light.
 - **Accent colour and text size** of your choice. Everything is remembered per
   device.
+- **12-hour or 24-hour clock (desktop only)**, for every time the app shows.
 - **Small animations** for new messages and dialogs, left out when Windows is set to
   show none.
 - **Custom themed scrollbars**; on mobile the indicator
@@ -170,8 +191,14 @@ encryption, and the relay.
   your password.
 - **Encrypted backup (desktop only).** Save the whole chat to one encrypted file and
   restore it later, also on a new computer. Your password opens it.
-- **Password-confirmed delete**, in Settings, that only removes *your* local history; the other
-  person's copy is untouched.
+- **Automatic backup (desktop only).** Every night at 12, and when the app or the
+  computer is shut down, the chat is saved to the same kind of file. The last 7 days are
+  kept, one file for each. That needs a login since the app was started; a locked chat is
+  fine. Settings can turn it off.
+- **Password-confirmed delete**, in Settings, that only removes *your* local history and its
+  automatic backups; the other person's copy and backups you saved yourself are untouched.
+- **Log file (desktop only).** Technical events and errors are written to a small file on
+  your computer, to find out what went wrong. Messages and passwords never are.
 - **No cloud, no analytics, no third-party accounts.** The relay only ever sees
   ciphertext.
 

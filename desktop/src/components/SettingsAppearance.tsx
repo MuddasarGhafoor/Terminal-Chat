@@ -1,8 +1,9 @@
-// Settings: the view, accent colour and text size.
+// Settings: the view, clock, accent colour and text size.
 
-import { linePrefix } from "@shared/console";
+import { clockTime, linePrefix } from "@shared/console";
 import {
   ACCENTS,
+  CLOCKS,
   LINE_STYLES,
   TEXT_SIZES,
   THEMES,
@@ -69,12 +70,30 @@ export function SettingsAppearance({ look, userName, onChange }: SettingsAppeara
                 className={`size-choice ${lineStyle === look.lineStyle ? "is-active" : ""}`}
                 onClick={() => onChange({ ...look, lineStyle })}
               >
-                {linePrefix(lineStyle, userName, EXAMPLE_TIME)}message
+                {linePrefix(lineStyle, userName, EXAMPLE_TIME, look.clock).trimEnd()} message
               </button>
             ))}
           </div>
         </div>
       )}
+
+      <div className="setting setting--stacked" role="radiogroup" aria-label="Clock">
+        <span>Clock</span>
+        <div className="choices">
+          {CLOCKS.map((clock) => (
+            <button
+              key={clock}
+              type="button"
+              role="radio"
+              aria-checked={clock === look.clock}
+              className={`size-choice ${clock === look.clock ? "is-active" : ""}`}
+              onClick={() => onChange({ ...look, clock })}
+            >
+              {clockTime(EXAMPLE_TIME, clock)}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="setting setting--stacked" role="radiogroup" aria-label="Accent colour">
         <span>Accent colour</span>

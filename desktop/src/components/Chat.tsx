@@ -1,6 +1,6 @@
 // The chat interface: top bar, message area and composer, plus the message menu
 // and dialogs. In the terminal view the composer is the last line of the message
-// area, and its commands take the place of the buttons.
+// area.
 //
 // It owns the loaded part of the history (older pages come in on scrolling up)
 // and wires the backend event stream:
@@ -27,6 +27,7 @@ import {
   type PanicKey,
   type PeerStatus,
 } from "../types";
+import type { OuterCommand } from "../hooks/useCommands";
 import { TopBar } from "./TopBar";
 import { MessageList, type Unread } from "./MessageList";
 import { MessageMenu, type MenuPosition } from "./MessageMenu";
@@ -37,12 +38,14 @@ import { EmojiDialog } from "./EmojiDialog";
 import { PinnedBar } from "./PinnedBar";
 import { SettingsDialog } from "./SettingsDialog";
 import { StarredDialog } from "./StarredDialog";
-import { TerminalInput, type OuterCommand } from "./TerminalInput";
+import { TerminalInput } from "./TerminalInput";
 
 const PAGE_SIZE = 60;
 /** Bigger steps while looking for one old message. */
 const JUMP_PAGE_SIZE = 500;
 const SEARCH_DELAY_MS = 200;
+/** The backend returns at most this many matches, the newest ones. */
+const MAX_MATCHES = 300;
 const ERROR_MS = 6000;
 /** "typing" disappears this long after the last sign of it. */
 const TYPING_MS = 7000;
@@ -89,7 +92,8 @@ export function Chat({
   });
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [results, setResults] = useState<Message[] | null>(null);
+  /** The messages found, the newest first, and the one the search is at. */
+  const [found, setFound] = useState<{ query: string; ids: string[]; at: string | null } | null>(null);
   // Goes up whenever stored messages change, so an open search runs again.
   const [revision, setRevision] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(openSettings ? { kind: "settings" } : null);
@@ -108,7 +112,9 @@ export function Chat({
   // The newest list for async code, without stale closures.
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
-  const loadingOlder = useRef(false);
+  const loading = useRef<Promise<boolean> | null>(null);
+  /** The message to show, while older ones are loaded to reach it. */
+  const wanted = useRef("");
   const statuses = useRef(new Map<string, MessageStatus>());
   const openedAt = useRef(Date.now());
   const fresh = useRef(new Set<string>());
@@ -212,10 +218,7 @@ export function Chat({
         for (const id of ids) {
           if ((statuses.current.get(id) ?? 0) < status) statuses.current.set(id, status);
         }
-        const upgrade = (list: Message[]) =>
-          list.map((m) => (changed.has(m.id) && m.status < status ? { ...m, status } : m));
-        setMessages(upgrade);
-        setResults((prev) => prev && upgrade(prev));
+        setMessages((prev) => prev.map((m) => (changed.has(m.id) && m.status < status ? { ...m, status } : m)));
       }),
       on.connection(({ connected }) => {
         setPeer((p) => ({ ...p, connected, state: connected ? p.state : "OFFLINE" }));
@@ -269,26 +272,33 @@ export function Chat({
     };
   }, [pinRevision, fail]);
 
-  const loadOlder = useCallback(async () => {
-    if (loadingOlder.current || !messagesRef.current.length) return;
-    loadingOlder.current = true;
-    try {
-      const page = await api.listMessages(PAGE_SIZE, messagesRef.current[0]);
-      setMessages((prev) => page.messages.concat(prev));
-      setHasMore(page.hasMore);
-    } catch (err) {
-      fail(err);
-    } finally {
-      loadingOlder.current = false;
-    }
-  }, [fail]);
+  /** Load older messages, one page at a time. False when there are none. */
+  const loadBefore = useCallback((size: number): Promise<boolean> => {
+    loading.current ??= (async () => {
+      try {
+        const first = messagesRef.current[0];
+        if (!first) return false;
+        const page = await api.listMessages(size, first);
+        // The list was loaded anew in the meantime.
+        if (messagesRef.current[0]?.id !== first.id) return true;
+        messagesRef.current = page.messages.concat(messagesRef.current);
+        setMessages((prev) => page.messages.concat(prev));
+        setHasMore(page.hasMore);
+        return page.messages.length > 0;
+      } finally {
+        loading.current = null;
+      }
+    })();
+    return loading.current;
+  }, []);
+
+  const loadOlder = useCallback(() => void loadBefore(PAGE_SIZE).catch(fail), [loadBefore, fail]);
 
   // Look up quoted messages that are not loaded.
-  const shown = results ?? messages;
   useEffect(() => {
     const known = new Set(messages.map((m) => m.id));
     const missing = new Set<string>();
-    for (const m of shown) {
+    for (const m of messages) {
       const id = parseMessageContent(m.content).replyToId;
       if (id && !known.has(id) && !(id in quoted)) missing.add(id);
     }
@@ -304,7 +314,7 @@ export function Chat({
     return () => {
       alive = false;
     };
-  }, [shown, messages, quoted, fail]);
+  }, [messages, quoted, fail]);
 
   const originals = useMemo(() => {
     const map = new Map(Object.entries(quoted));
@@ -312,54 +322,72 @@ export function Chat({
     return map;
   }, [messages, quoted]);
 
-  // Search the whole history in the backend, shortly after typing stops.
+  /** Show one message in the chat, loading older pages until it is there. */
+  const showMessage = useCallback(
+    async (id: string) => {
+      wanted.current = id;
+      const isLoaded = () => messagesRef.current.some((m) => m.id === id);
+      try {
+        while (!isLoaded() && wanted.current === id && (await loadBefore(JUMP_PAGE_SIZE)));
+        if (isLoaded() && wanted.current === id) setFlashId(id);
+      } catch (err) {
+        fail(err);
+      }
+    },
+    [loadBefore, fail]
+  );
+
+  // Search the whole history in the backend, shortly after typing stops, and
+  // begin at the newest match.
   const query = searchQuery.trim();
+  const foundRef = useRef(found);
+  foundRef.current = found;
   useEffect(() => {
     if (!query) {
-      setResults(null);
+      setFound(null);
       return;
     }
     let alive = true;
     const timer = window.setTimeout(() => {
-      api.searchMessages(query).then((found) => alive && setResults(found), fail);
+      api.searchMessages(query).then((matches) => {
+        if (!alive) return;
+        const ids = matches.map((m) => m.id).reverse();
+        const before = foundRef.current;
+        // The same search again, because messages have changed: stay where it is.
+        const again = before?.query === query;
+        const at = again ? (ids.find((id) => id === before.at) ?? null) : (ids[0] ?? null);
+        setFound({ query, ids, at });
+        if (at && !again) void showMessage(at);
+      }, fail);
     }, SEARCH_DELAY_MS);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [query, revision, fail]);
+  }, [query, revision, showMessage, fail]);
+
+  const stepSearch = (step: 1 | -1) => {
+    if (!found?.ids.length) return;
+    const { ids } = found;
+    const index = found.at ? ids.indexOf(found.at) + step : 0;
+    const at = ids[(index + ids.length) % ids.length];
+    setFound({ ...found, at });
+    void showMessage(at);
+  };
 
   const closeSearch = useCallback(() => {
+    wanted.current = "";
     setSearchOpen(false);
     setSearchQuery("");
-    setResults(null);
+    setFound(null);
   }, []);
 
-  /** Show one message in the chat, loading older pages until it is there. */
   const jumpToMessage = useCallback(
-    async (id: string) => {
+    (id: string) => {
       closeSearch();
-      if (loadingOlder.current) return;
-      loadingOlder.current = true;
-      try {
-        let list = messagesRef.current;
-        let more = list.length > 0;
-        while (more && !list.some((m) => m.id === id)) {
-          const page = await api.listMessages(JUMP_PAGE_SIZE, list[0]);
-          list = page.messages.concat(list);
-          more = page.hasMore;
-          const older = page.messages;
-          setMessages((prev) => older.concat(prev));
-          setHasMore(page.hasMore);
-        }
-        if (list.some((m) => m.id === id)) setFlashId(id);
-      } catch (err) {
-        fail(err);
-      } finally {
-        loadingOlder.current = false;
-      }
+      void showMessage(id);
     },
-    [closeSearch, fail]
+    [closeSearch, showMessage]
   );
 
   /** Send, reply or save an edit. Returns false when the text must stay. */
@@ -432,7 +460,7 @@ export function Chat({
 
   const terminal = look.theme === "terminal";
 
-  /** The commands of the terminal view, for what the other views have buttons for. */
+  /** The commands (see shared/console.ts) for what there are also buttons for. */
   const runCommand = (command: OuterCommand): string | null => {
     const mine = command.name === "edit" || command.name === "delete";
     const theirs = command.name === "react" || command.name === "reply";
@@ -491,6 +519,7 @@ export function Chat({
     onTyping: sendTyping,
     error,
     waiting,
+    onCommand: runCommand,
   };
 
   return (
@@ -499,11 +528,19 @@ export function Chat({
         peer={peer}
         peerName={session.peerUsername}
         typing={typing}
-        theme={look.theme}
+        look={look}
         searchOpen={searchOpen}
         searchQuery={searchQuery}
+        position={
+          found && {
+            current: found.at ? found.ids.indexOf(found.at) + 1 : 0,
+            total: found.ids.length,
+            more: found.ids.length >= MAX_MATCHES,
+          }
+        }
         notificationsEnabled={notificationsEnabled}
         onSearchChange={setSearchQuery}
+        onSearchStep={stepSearch}
         onToggleSearch={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
         onToggleNotifications={() => changeNotifications(!notificationsEnabled)}
         onThemeChange={(theme) => onLookChange({ ...look, theme })}
@@ -514,24 +551,23 @@ export function Chat({
 
       <PinnedBar
         messages={pinned}
-        onShow={(id) => void jumpToMessage(id)}
+        onShow={jumpToMessage}
         onUnpin={(message) => void apply(api.setPinned(message.id, false))}
       />
 
-      {/* Search results are a different list, so they start with a fresh
-          scroll position. */}
       <MessageList
-        key={results ? "search" : "chat"}
-        messages={shown}
+        messages={messages}
         originals={originals}
-        searchQuery={results ? query : ""}
+        searchQuery={found?.query ?? ""}
+        matchId={found?.at ?? null}
         loaded={loaded}
-        hasMore={hasMore && !results}
-        unread={results ? null : unread}
+        hasMore={hasMore}
+        unread={unread}
         fresh={fresh.current}
         userName={session.username}
         peerName={session.peerUsername}
         lineStyle={terminal ? look.lineStyle : null}
+        clock={look.clock}
         flashId={flashId}
         onLoadOlder={loadOlder}
         onReply={handleReply}
@@ -540,15 +576,7 @@ export function Chat({
         onJumpToMessage={jumpToMessage}
         onOpenLink={openLink}
       >
-        {terminal && !results && (
-          <TerminalInput
-            {...composer}
-            userName={session.username}
-            lineStyle={look.lineStyle}
-            theme={look.theme}
-            onCommand={runCommand}
-          />
-        )}
+        {terminal && <TerminalInput {...composer} userName={session.username} look={look} />}
       </MessageList>
 
       {!terminal && <Composer {...composer} theme={look.theme} />}
@@ -561,7 +589,6 @@ export function Chat({
           onClose={closeMenu}
           onReact={(emoji) => react(menu.message, emoji)}
           onMoreReactions={() => setDialog({ kind: "react", message: menu.message })}
-          onShowInChat={results ? () => void jumpToMessage(menu.message.id) : null}
           onReply={() => handleReply(menu.message)}
           onCopy={() =>
             copy(window.getSelection()?.toString() || parseMessageContent(menu.message.content).body)
@@ -596,9 +623,10 @@ export function Chat({
       {dialog?.kind === "starred" && (
         <StarredDialog
           peerName={session.peerUsername}
+          clock={look.clock}
           onShow={(id) => {
             closeDialog();
-            void jumpToMessage(id);
+            jumpToMessage(id);
           }}
           onUnstar={(message) => apply(api.setStarred(message.id, false))}
           onClose={closeDialog}

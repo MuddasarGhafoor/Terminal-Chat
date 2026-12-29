@@ -1,10 +1,18 @@
-// The words of the terminal view, the same on every device: what the start
-// screen prints and understands, the commands inside the chat, and what a line
-// of the chat starts with.
+// Words that are the same on every device: what the start screen prints and
+// understands, the commands inside the chat, and what a line of the terminal view
+// starts with.
 
-import { THEMES, type LineStyle, type Theme } from "./types";
+import { THEMES, type Clock, type LineStyle, type Theme } from "./types";
 
 const two = (n: number) => String(n).padStart(2, "0");
+
+/** The time of day: "6:06 AM" or "06:06". */
+export function clockTime(ms: number, clock: Clock): string {
+  const d = new Date(ms);
+  const minutes = two(d.getMinutes());
+  if (clock === "24") return `${two(d.getHours())}:${minutes}`;
+  return `${d.getHours() % 12 || 12}:${minutes} ${d.getHours() < 12 ? "AM" : "PM"}`;
+}
 
 // ---- Start screen ----------------------------------------------------------
 
@@ -180,17 +188,19 @@ export function completeChat(line: string): string {
   return completeFrom(CHAT_HELP.map(([use]) => use.split(" ")[0]), line);
 }
 
-/** What a message starts with in the terminal view. */
-export function linePrefix(style: LineStyle, name: string, timestamp: number): string {
+/** What a message starts with in the terminal view. All of one name are equally long. */
+export function linePrefix(style: LineStyle, name: string, timestamp: number, clock: Clock = "24"): string {
   const d = new Date(timestamp);
-  const clock = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const [hours, half] =
+    clock === "24" ? [d.getHours(), ""] : [d.getHours() % 12 || 12, d.getHours() < 12 ? " AM" : " PM"];
+  const time = `${two(hours)}:${two(d.getMinutes())}`;
   switch (style) {
     case "full":
-      return `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}|${clock}:${two(d.getSeconds())}\\${name}\\`;
+      return `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}|${time}:${two(d.getSeconds())}${half}\\${name}\\`;
     case "path":
       return `Users\\${name}\\`;
     case "short":
-      return `${clock} ${name}> `;
+      return `${time}${half} ${name}> `;
   }
 }
 

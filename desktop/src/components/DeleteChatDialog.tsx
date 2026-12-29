@@ -42,8 +42,9 @@ export function DeleteChatDialog({ onDeleted, onClose }: DeleteChatDialogProps) 
       <form className="modal" onSubmit={confirm}>
         <h2 className="modal__title">Delete local conversation</h2>
         <p className="modal__body">
-          This permanently deletes your local copy of every message. It cannot be undone and does
-          not affect the other user's history. Confirm with your password.
+          This permanently deletes your local copy of every message, and the automatic backups. It
+          cannot be undone and does not affect the other user's history or backups you saved
+          yourself. Confirm with your password.
         </p>
         <input
           ref={inputRef}

@@ -69,7 +69,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             {section === "appearance" && (
               <SettingsAppearance look={props.look} userName={props.userName} onChange={props.onLookChange} />
             )}
-            {section === "backup" && <SettingsBackup onRestored={props.onRestored} onBusy={setBusy} />}
+            {section === "backup" && <SettingsBackup clock={props.look.clock} onRestored={props.onRestored} onBusy={setBusy} />}
           </div>
         </div>
         <div className="modal__actions">

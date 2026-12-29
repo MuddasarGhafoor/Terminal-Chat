@@ -2,21 +2,30 @@
 // multiline textarea, send button. ENTER sends; SHIFT+ENTER inserts a newline.
 // The emoji picker (emoji-mart) inserts at the caret position. The textarea
 // scrolls without a visible scrollbar, like modern chat apps. The format button
-// (or Ctrl+B, Ctrl+I, Ctrl+E) puts marks around the selected text.
+// (or Ctrl+B, Ctrl+I, Ctrl+E) puts marks around the selected text. A line that
+// starts with / is a command (see shared/console.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Smile, SendHorizontal, Type, X } from "lucide-react";
 import { waitingText } from "@shared/console";
 import { parseMessageContent, replyPreview } from "@shared/messageText";
-import { FORMATS, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
+import { useCommands, type OuterCommand } from "../hooks/useCommands";
+import { CODE_HINT, FORMATS, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
 import type { Theme } from "../types";
 import { EmojiPicker } from "./EmojiPicker";
 
-export function Composer(props: ComposerProps & { theme: Theme }) {
-  const { theme, peerName, target, onCancelTarget, error, waiting } = props;
+interface BoxProps extends ComposerProps {
+  theme: Theme;
+  onCommand: (command: OuterCommand) => string | null;
+}
+
+export function Composer(props: BoxProps) {
+  const { theme, peerName, target, onCancelTarget, error, waiting, onCommand } = props;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const { text, type, busy, editing, submit, insert, applyFormat, formatKey } = useComposer(props, textareaRef);
   const [popover, setPopover] = useState<"emoji" | "format" | null>(null);
+  const composer = useComposer(props, textareaRef);
+  const { text, type, busy, editing, insert, applyFormat, editKey, inCode } = composer;
+  const { output, closeOutput, enter, complete } = useCommands(composer, onCommand, () => setPopover("emoji"));
   const anchorRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
 
@@ -51,17 +60,20 @@ export function Composer(props: ComposerProps & { theme: Theme }) {
   }, [popover]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (editKey(e)) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      void submit();
-    } else if (e.key === "Escape" && target && !popover) {
+      enter();
+    } else if (e.key === "Escape" && !popover) {
+      if (target) onCancelTarget();
+      else closeOutput();
+    } else if (e.key === "Tab" && !e.shiftKey && text.startsWith("/")) {
       e.preventDefault();
-      onCancelTarget();
-    } else {
-      formatKey(e);
+      complete();
     }
   };
 
+  const hasCode = text.includes("```");
   const toggle = (which: "emoji" | "format") => setPopover((open) => (open === which ? null : which));
 
   return (
@@ -97,6 +109,14 @@ export function Composer(props: ComposerProps & { theme: Theme }) {
           {waitingText(waiting)}
         </div>
       )}
+
+      {output && (
+        <div className={`composer__output ${output.error ? "is-error" : ""}`} role="status">
+          {output.text}
+        </div>
+      )}
+
+      {inCode && <div className="composer__notice">{CODE_HINT}</div>}
 
       {error && (
         <div className="composer__error" role="alert">
@@ -150,7 +170,8 @@ export function Composer(props: ComposerProps & { theme: Theme }) {
 
         <textarea
           ref={textareaRef}
-          className="composer__input"
+          className={`composer__input ${hasCode ? "is-code" : ""}`}
+          spellCheck={!hasCode}
           placeholder="Type your message here…"
           value={text}
           maxLength={MAX_CHARS}
@@ -163,7 +184,7 @@ export function Composer(props: ComposerProps & { theme: Theme }) {
         <button
           type="button"
           className="composer__send"
-          onClick={() => void submit()}
+          onClick={enter}
           disabled={busy || !text.trim()}
           title={editing ? "Save (Enter)" : "Send (Enter)"}
           aria-label={editing ? "Save message" : "Send message"}

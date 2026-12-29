@@ -199,7 +199,7 @@ export function Setup({ onAccountReady, onClose }: SetupProps) {
                 <button
                   type="button"
                   className="auth-btn auth-btn--ghost"
-                  onClick={() => api.showSavedFile().catch((err) => setError(errorText(err)))}
+                  onClick={() => api.showFile("saved").catch((err) => setError(errorText(err)))}
                 >
                   Show files
                 </button>

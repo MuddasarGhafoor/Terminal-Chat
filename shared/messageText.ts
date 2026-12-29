@@ -174,6 +174,8 @@ export function tokenizeLinks(text: string): TextToken[] {
 //
 //     *bold*   _italic_   `code`   ```code block```
 //
+// The line that opens a code block can name the language: ```js
+//
 // The marks are part of the text, so an older app simply shows them. They only
 // count around words: "2 * 3 * 4" and "snake_case_name" stay as they are.
 
@@ -184,6 +186,8 @@ export interface TextSpan {
   code?: boolean;
   /** Code on lines of its own. */
   block?: boolean;
+  /** The language named above a code block. */
+  lang?: string;
   /** Address of a link. */
   href?: string;
 }
@@ -238,7 +242,15 @@ function addStyled(text: string, style: Style, out: TextSpan[]): void {
   addText(text.slice(plainFrom), style, out);
 }
 
+const FENCE = "```";
 const CODE_RE = /```([\s\S]+?)```|`([^`\n]+)`/g;
+const LANGUAGE_RE = /^([\w+#.-]{1,20})[ \t]*\n(?=[\s\S]*\S)/;
+
+/** A code block was opened in this text and not closed. */
+export const endsInCodeBlock = (text: string) => text.split(FENCE).length % 2 === 0;
+
+/** Close a code block that was left open. */
+export const closeCodeBlock = (text: string) => (endsInCodeBlock(text) ? `${text}\n${FENCE}` : text);
 
 /** Split a message body into runs of text that look the same. */
 export function parseFormatting(body: string): TextSpan[] {
@@ -258,7 +270,10 @@ export function parseFormatting(body: string): TextSpan[] {
     if (block === undefined) {
       out.push({ text: match[2], code: true });
     } else {
-      out.push({ text: block.replace(/^\n+|\s+$/g, ""), code: true, block: true });
+      const lang = LANGUAGE_RE.exec(block);
+      // Without empty lines around it, but with the indentation of the first line.
+      const code = block.slice(lang ? lang[0].length : 0).replace(/^(?:[ \t]*\n)+|\s+$/g, "");
+      out.push({ text: code, code: true, block: true, ...(lang && { lang: lang[1] }) });
       if (body[last] === "\n") last++;
     }
   }

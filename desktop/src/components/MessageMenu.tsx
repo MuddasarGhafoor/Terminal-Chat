@@ -1,7 +1,7 @@
 // The menu of one message, opened by right-click or the arrow next to it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Copy, CornerUpRight, Pencil, Pin, PinOff, Reply, Star, StarOff, Trash2 } from "lucide-react";
+import { Copy, Pencil, Pin, PinOff, Reply, Star, StarOff, Trash2 } from "lucide-react";
 import type { Message } from "../types";
 import { ReactionRow } from "./ReactionRow";
 
@@ -19,8 +19,6 @@ interface MessageMenuProps {
   onReact: (emoji: string) => void;
   /** Pick from all emoji. */
   onMoreReactions: () => void;
-  /** Only while searching: leave the search and show the message in place. */
-  onShowInChat: (() => void) | null;
   onReply: () => void;
   onCopy: () => void;
   onEdit: () => void;
@@ -106,7 +104,6 @@ export function MessageMenu(props: MessageMenuProps) {
       )}
       {!props.reactionsOnly && (
         <>
-          {props.onShowInChat && item("Show in chat", <CornerUpRight size={16} />, props.onShowInChat)}
           {!message.deleted && (
             <>
               {item("Reply", <Reply size={16} />, props.onReply)}

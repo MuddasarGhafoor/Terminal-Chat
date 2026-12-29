@@ -1,6 +1,6 @@
 // A line to type on, as in a console: the prompt, the text and a block for a
-// cursor. What you see is drawn here; the real field lies invisibly on top of it,
-// so selecting, pasting and clicking into the text work as usual.
+// cursor. What you see is drawn here; the real field lies invisibly on top of the
+// text, so selecting, pasting and clicking into it work as usual.
 
 import { useState } from "react";
 
@@ -38,8 +38,6 @@ export function PromptLine({
   const field = {
     ref: fieldRef,
     className: "prompt-line__field",
-    // The first line begins after the prompt.
-    style: { textIndent: `${prompt.length}ch` },
     "aria-label": label,
     autoComplete: "off",
     autoCapitalize: "off",
@@ -58,13 +56,17 @@ export function PromptLine({
 
   return (
     <div className="prompt-line">
-      <div className="prompt-line__text" aria-hidden>
-        <span className="prompt-line__prompt">{prompt}</span>
-        {shown.slice(0, at)}
-        {!disabled && <span className="prompt-line__cursor">{char || " "}</span>}
-        {shown.slice(at + char.length)}
+      <span className="prompt-line__prompt" aria-hidden>
+        {prompt}
+      </span>
+      <div className="prompt-line__input">
+        <div className="prompt-line__text" aria-hidden>
+          {shown.slice(0, at)}
+          {!disabled && <span className="prompt-line__cursor">{char || " "}</span>}
+          {shown.slice(at + char.length)}
+        </div>
+        {secret ? <input type="password" {...field} /> : <textarea rows={1} {...field} />}
       </div>
-      {secret ? <input type="password" {...field} /> : <textarea rows={1} {...field} />}
     </div>
   );
 }

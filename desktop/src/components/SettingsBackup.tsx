@@ -1,22 +1,32 @@
-// Settings: save the chat to an encrypted file, and read one back.
+// Settings: save the chat to an encrypted file, by itself or by hand, and read one
+// back.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { clockTime } from "@shared/console";
 import { api, errorText } from "../api";
+import { formatDateSeparator } from "../lib/format";
+import type { Clock, DeviceOptions } from "../types";
 
 interface SettingsBackupProps {
+  clock: Clock;
   onRestored: () => void;
   onBusy: (busy: boolean) => void;
 }
 
 type Backup = { kind: "save" } | { kind: "restore"; content: string; name: string };
 
-export function SettingsBackup({ onRestored, onBusy }: SettingsBackupProps) {
+export function SettingsBackup({ clock, onRestored, onBusy }: SettingsBackupProps) {
+  const [options, setOptions] = useState<DeviceOptions | null>(null);
   const [backup, setBackup] = useState<Backup | null>(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ text: string; file: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const fail = (err: unknown) => setError(errorText(err));
+  const loadOptions = () => api.getDeviceOptions().then(setOptions, fail);
+  useEffect(() => void loadOptions(), []);
 
   const start = (next: Backup | null) => {
     setBackup(next);
@@ -52,7 +62,7 @@ export function SettingsBackup({ onRestored, onBusy }: SettingsBackupProps) {
         onRestored();
       }
     } catch (err) {
-      setError(errorText(err));
+      fail(err);
       setPassword("");
     } finally {
       setBusy(false);
@@ -91,6 +101,36 @@ export function SettingsBackup({ onRestored, onBusy }: SettingsBackupProps) {
         </>
       ) : (
         <>
+          <label className="setting">
+            <span>
+              Back up every night at 12, and when the app closes
+              <span className="setting__hint">
+                The last 7 days are kept on this computer.{" "}
+                {options?.lastBackup
+                  ? `Newest: ${formatDateSeparator(options.lastBackup)}, ${clockTime(options.lastBackup, clock)}. `
+                  : "There is none yet."}
+                {options?.lastBackup && (
+                  <button
+                    type="button"
+                    className="modal__link"
+                    onClick={(e) => {
+                      // Not the switch around it.
+                      e.preventDefault();
+                      api.showFile("backup").catch(fail);
+                    }}
+                  >
+                    Show in folder
+                  </button>
+                )}
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={options?.autoBackup ?? false}
+              disabled={!options}
+              onChange={(e) => void api.setAutoBackup(e.target.checked).then(loadOptions, fail)}
+            />
+          </label>
           <p className="modal__body">
             A backup is one encrypted file with the whole chat. It opens only with the password you have when you
             save it.
@@ -113,7 +153,7 @@ export function SettingsBackup({ onRestored, onBusy }: SettingsBackupProps) {
             <button
               type="button"
               className="modal__link"
-              onClick={() => api.showSavedFile().catch((err) => setError(errorText(err)))}
+              onClick={() => api.showFile("saved").catch(fail)}
             >
               Show in folder
             </button>

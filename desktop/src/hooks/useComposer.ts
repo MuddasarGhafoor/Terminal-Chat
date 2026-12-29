@@ -1,10 +1,10 @@
 // What the message box and the typing line of the terminal view have in common:
-// the unsent text, borrowing the field for an edit, telling about typing, and
-// putting text or marks at the cursor.
+// the unsent text, borrowing the field for an edit, telling about typing, putting
+// text or marks at the cursor, and writing code.
 
 import { useEffect, useRef, useState } from "react";
 import { Bold, Code, Italic, SquareCode } from "lucide-react";
-import { parseMessageContent } from "@shared/messageText";
+import { closeCodeBlock, endsInCodeBlock, parseMessageContent } from "@shared/messageText";
 import type { ComposeTarget } from "../types";
 
 export interface ComposerProps {
@@ -26,6 +26,10 @@ export interface ComposerProps {
 export const MAX_CHARS = 8000;
 /** Tell the other person about typing at most this often. */
 const TYPING_EVERY_MS = 5000;
+/** Tab adds this many spaces in a code block. */
+const INDENT = 4;
+
+export const CODE_HINT = "Code block: Enter starts a new line. Close it with ``` to send.";
 
 export const FORMATS = [
   { label: "Bold", keys: "Ctrl+B", icon: Bold, before: "*", after: "*" },
@@ -58,8 +62,8 @@ export function useComposer(
     fieldRef.current?.focus();
   }, [target]);
 
-  /** `quiet` text is no message yet, so the other person is not told. */
-  const type = (next: string, quiet = false) => {
+  /** Commands are no message, so the other person is not told about them. */
+  const type = (next: string, quiet = next.startsWith("/")) => {
     setText(next);
     if (!editing) draftRef.current = next;
     if (!quiet && next.trim() && Date.now() - typingSentAt.current > TYPING_EVERY_MS) {
@@ -68,10 +72,10 @@ export function useComposer(
     }
   };
 
-  const submit = async (message = text.trim()) => {
+  const submit = async (message: string) => {
     if (!message || busy) return;
     setBusy(true);
-    const done = await onSubmit(message);
+    const done = await onSubmit(closeCodeBlock(message));
     setBusy(false);
     // After an edit the draft returns by itself. Keep what was typed meanwhile.
     const now = fieldRef.current?.value ?? "";
@@ -80,40 +84,66 @@ export function useComposer(
     if (done) typingSentAt.current = 0;
   };
 
-  /** Replace the selection; what is selected afterwards counts from its start. */
-  const replaceSelection = (change: (selected: string) => { text: string; from: number; to: number }) => {
+  /** Replace a part of the text; what is selected afterwards counts from its start. */
+  const replace = (start: number, end: number, added: string, from = added.length, to = from) => {
+    const el = fieldRef.current;
+    if (!el || text.length - (end - start) + added.length > MAX_CHARS) return;
+    el.focus();
+    el.setSelectionRange(start, end);
+    // As if it was typed, so Ctrl+Z takes it back. The field tells about the change.
+    document.execCommand(added ? "insertText" : "delete", false, added);
+    el.setSelectionRange(start + from, start + to);
+  };
+
+  const insert = (added: string) => {
+    const el = fieldRef.current;
+    if (el) replace(el.selectionStart, el.selectionEnd, added);
+  };
+
+  const applyFormat = ({ before, after }: Format) => {
     const el = fieldRef.current;
     if (!el) return;
     const { selectionStart: start, selectionEnd: end } = el;
-    const { text: inserted, from, to } = change(text.slice(start, end));
-    const next = text.slice(0, start) + inserted + text.slice(end);
-    if (next.length > MAX_CHARS) return;
-    type(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + from, start + to);
-    });
+    replace(start, end, before + text.slice(start, end) + after, before.length, before.length + end - start);
   };
 
-  const insert = (added: string) =>
-    replaceSelection(() => ({ text: added, from: added.length, to: added.length }));
-
-  const applyFormat = ({ before, after }: Format) =>
-    replaceSelection((selected) => ({
-      text: before + selected + after,
-      from: before.length,
-      to: before.length + selected.length,
-    }));
-
-  /** Ctrl+B, Ctrl+I and Ctrl+E; true when the key was one of them. */
+  /** Ctrl+B, Ctrl+I and Ctrl+E. */
   const formatKey = (e: React.KeyboardEvent): boolean => {
     if (!e.ctrlKey || e.shiftKey || e.altKey) return false;
     const format = FORMATS.find((f) => f.keys === `Ctrl+${e.key.toUpperCase()}`);
     if (!format) return false;
-    e.preventDefault();
     applyFormat(format);
     return true;
   };
 
-  return { text, type, busy, editing, submit, insert, applyFormat, formatKey };
+  /** In a code block Enter and Tab work as in an editor. */
+  const codeKey = (e: React.KeyboardEvent): boolean => {
+    const el = fieldRef.current;
+    if (!el || (e.key !== "Enter" && e.key !== "Tab") || e.ctrlKey || e.altKey || e.metaKey) return false;
+    const { selectionStart: start, selectionEnd: end } = el;
+    if (!endsInCodeBlock(text.slice(0, start))) return false;
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    if (e.key === "Enter") {
+      insert("\n" + /^[ \t]*/.exec(text.slice(lineStart, start))![0]);
+    } else if (start === end && !e.shiftKey) {
+      insert(" ".repeat(INDENT - ((start - lineStart) % INDENT)));
+    } else {
+      // Move whole lines.
+      const lines = text.slice(lineStart, end);
+      const moved = e.shiftKey
+        ? lines.replace(new RegExp(`^(?: {1,${INDENT}}|\\t)`, "gm"), "")
+        : lines.replace(/^(?=.)/gm, " ".repeat(INDENT));
+      if (moved !== lines) replace(lineStart, end, moved, start === end ? moved.length : 0, moved.length);
+    }
+    return true;
+  };
+
+  /** The keys that work the same in every view; true when it was one of them. */
+  const editKey = (e: React.KeyboardEvent): boolean => {
+    const handled = formatKey(e) || codeKey(e);
+    if (handled) e.preventDefault();
+    return handled;
+  };
+
+  return { text, type, busy, editing, submit, insert, applyFormat, editKey, inCode: endsInCodeBlock(text) };
 }

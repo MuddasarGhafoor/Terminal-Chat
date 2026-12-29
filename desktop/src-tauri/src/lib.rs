@@ -3,7 +3,9 @@
 
 mod account;
 mod attempts;
+mod auto_backup;
 mod backup;
+mod badge;
 mod commands;
 mod config;
 mod control;
@@ -11,6 +13,7 @@ mod crypto;
 mod db;
 mod device;
 mod error;
+mod log_file;
 mod notifications;
 mod settings;
 mod setup;
@@ -21,23 +24,32 @@ mod system_lock;
 mod window;
 mod ws_client;
 
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_window_state::StateFlags;
 use tracing::{error, info, warn};
+use tracing_subscriber::prelude::*;
+use tracing_subscriber::{fmt, EnvFilter};
 
+use crate::badge::Unread;
 use crate::state::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Production logging: level controlled by RUST_LOG, defaults to info.
+    // Production logging: the level on the console is controlled by RUST_LOG and
+    // defaults to info; the log file holds only the lines of this crate.
     // Message contents are never logged anywhere in this codebase.
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
+    let console = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let file = fmt::layer()
+        .with_ansi(false)
+        .without_time()
+        .with_target(false)
+        .with_writer(|| log_file::Writer);
+    tracing_subscriber::registry()
+        .with(fmt::layer().with_filter(console))
+        .with(file.with_filter(EnvFilter::new("terminalchat_lib=info")))
         .init();
+    log_file::watch_crashes();
 
     // rustls 0.23 requires a process-wide crypto provider to be installed before
     // any TLS (wss://) connection is opened. The relay client dials the cloud
@@ -102,10 +114,12 @@ pub fn run() {
             commands::get_device_options,
             commands::set_close_to_tray,
             commands::set_lock_with_system,
+            commands::set_hide_from_capture,
+            commands::set_auto_backup,
             commands::set_start_with_system,
             commands::set_panic_key,
             commands::open_link,
-            commands::show_saved_file,
+            commands::show_file,
             commands::export_backup,
             commands::import_backup,
             commands::create_accounts,
@@ -114,6 +128,10 @@ pub fn run() {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            if let Err(e) = log_file::open(&handle) {
+                warn!("no log file: {e}");
+            }
+            info!("TerminalChat {} started", app.package_info().version);
 
             // Load configuration once; failures are surfaced to the frontend
             // via get_bootstrap instead of crashing.
@@ -147,6 +165,17 @@ pub fn run() {
             if let Err(e) = window::create_tray(&handle) {
                 warn!("no tray icon: {e}");
             }
+            // What was unread when the app was closed still is.
+            if let Ok(loaded) = app.state::<AppState>().loaded_config() {
+                let username = &loaded.config.local_username;
+                let count = account::db_path(&handle, username)
+                    .map_or(0, |path| db::unread_count(&path, username));
+                if count > 0 {
+                    badge::add(&handle, Unread::Some(count));
+                }
+            }
+            window::apply_capture_setting(&handle);
+            auto_backup::watch(&handle);
             #[cfg(windows)]
             system_lock::watch(&handle);
             // The window is created hidden, so starting in the tray never
@@ -158,6 +187,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(window::on_event)
-        .run(context)
-        .expect("error while running the application");
+        .build(context)
+        .expect("error while building the application")
+        .run(|app, event| {
+            // Also when Windows shuts down.
+            if let RunEvent::Exit = event {
+                auto_backup::on_exit(app);
+                info!("closed");
+            }
+        });
 }

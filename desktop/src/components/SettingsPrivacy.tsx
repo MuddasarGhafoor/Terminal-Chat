@@ -1,4 +1,4 @@
-// Settings: hiding the chat, the password, and deleting everything.
+// Settings: hiding the chat, the password, deleting everything, and the log file.
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api";
@@ -16,6 +16,8 @@ const AUTO_LOCK_CHOICES = [1, 2, 5, 10, 15, 30, 60];
 const PANIC_KEYS: PanicKey[] = ["F6", "F7", "F8", "F9", "Pause"];
 /** Only Windows tells the app when it is locked. */
 const ON_WINDOWS = navigator.userAgent.includes("Windows");
+/** Linux has no way to keep a window out of screenshots. */
+const ON_LINUX = navigator.userAgent.includes("Linux");
 
 export function SettingsPrivacy(props: SettingsPrivacyProps) {
   const [options, setOptions] = useState<DeviceOptions | null>(null);
@@ -103,6 +105,21 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
         </label>
       )}
 
+      {!ON_LINUX && (
+        <label className="setting">
+          <span>
+            Hide the window from screenshots
+            <span className="setting__hint">Also from recordings and screen sharing. You still see it yourself.</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={options?.hideFromCapture ?? false}
+            disabled={!options}
+            onChange={(e) => void change(api.setHideFromCapture(e.target.checked))}
+          />
+        </label>
+      )}
+
       <label className="setting">
         <span>Keep running in the tray when the window is closed</span>
         <input
@@ -144,6 +161,16 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
         </span>
         <button type="button" className="btn btn--danger-outline" onClick={props.onDeleteChat}>
           Delete chat
+        </button>
+      </div>
+
+      <div className="setting">
+        <span>
+          Log file
+          <span className="setting__hint">Technical events and errors, never messages or passwords.</span>
+        </span>
+        <button type="button" className="btn btn--ghost" onClick={() => void change(api.showFile("log"))}>
+          Show in folder
         </button>
       </div>
 

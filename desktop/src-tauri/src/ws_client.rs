@@ -33,6 +33,7 @@ use terminalchat_proto::{
     to_json, ClientFrame, Envelope, PresenceState, ServerFrame, PROTOCOL_VERSION, TYPING_ID,
 };
 
+use crate::badge::{self, Unread};
 use crate::config::LoadedConfig;
 use crate::control;
 use crate::crypto;
@@ -333,7 +334,7 @@ fn handle_server_frame(app: &AppHandle, frame: ServerFrame) -> Option<String> {
         }
 
         ServerFrame::Notify => {
-            notify_if_away(app);
+            announce(app, Unread::Unknown);
             None
         }
 
@@ -552,17 +553,22 @@ fn handle_incoming_message(app: &AppHandle, from: String, envelope: Envelope) {
         return;
     }
     if !is_echo && !is_control {
-        notify_if_away(app);
+        announce(app, Unread::Some(1));
     }
     if let Some(shown) = shown {
         let _ = app.emit(if is_control { EVT_UPDATED } else { EVT_MESSAGE }, shown);
     }
 }
 
-/// Show a content-free notification, unless the person is reading the chat.
-fn notify_if_away(app: &AppHandle) {
+/// Mark the icons and show a notification, both without the text, unless the
+/// person is reading the chat.
+fn announce(app: &AppHandle, new: Unread) {
     let state = app.state::<AppState>();
-    if !state.is_reading() && state.device_settings().notifications_enabled {
+    if state.is_reading() {
+        return;
+    }
+    badge::add(app, new);
+    if state.device_settings().notifications_enabled {
         notifications::new_message(app);
     }
 }
@@ -623,6 +629,7 @@ pub fn send_read_receipts(app: &AppHandle) {
     if !state.is_reading() {
         return;
     }
+    badge::clear(app);
     let Ok(session) = state.current_session() else { return };
     let Some(ws) = state.ws_handle().filter(WsHandle::is_connected) else { return };
     let unread = {

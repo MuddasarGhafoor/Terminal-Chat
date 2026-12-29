@@ -4,23 +4,48 @@
 //              last seen) - no avatar.
 // Right side : the actions (search, starred, notifications, view, settings,
 //              lock): icons with hover tooltips, or words in the terminal view.
-//              Activating search swaps them for a compact search input that
-//              lives inside the bar.
+//              Activating search swaps them for a search input that lives inside
+//              the bar, with the number of matches and steps through them.
 
 import { useEffect, useRef } from "react";
-import { Search, Bell, BellOff, Lock, Settings, Star, SunMoon, X, type LucideIcon } from "lucide-react";
-import { THEMES, type PeerStatus, type PresenceState, type Theme } from "../types";
+import {
+  Bell,
+  BellOff,
+  ChevronDown,
+  ChevronUp,
+  Lock,
+  Search,
+  Settings,
+  Star,
+  SunMoon,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { THEMES, type Look, type PeerStatus, type PresenceState, type Theme } from "../types";
 import { formatLastSeen } from "../lib/format";
+
+/** Where the search is: the newest match is number 1. */
+export interface SearchPosition {
+  /** 0 = at none of them. */
+  current: number;
+  total: number;
+  /** There are more matches than the search shows. */
+  more: boolean;
+}
 
 interface TopBarProps {
   peer: PeerStatus;
   peerName: string;
   typing: boolean;
-  theme: Theme;
+  look: Look;
   searchOpen: boolean;
   searchQuery: string;
+  /** null while nothing is searched. */
+  position: SearchPosition | null;
   notificationsEnabled: boolean;
   onSearchChange: (value: string) => void;
+  /** 1 goes to the match before this one in the chat, -1 to the one after it. */
+  onSearchStep: (step: 1 | -1) => void;
   onToggleSearch: () => void;
   onToggleNotifications: () => void;
   onThemeChange: (theme: Theme) => void;
@@ -29,14 +54,14 @@ interface TopBarProps {
   onLock: () => void;
 }
 
-function presenceLabel(state: PresenceState, lastSeen: number | null): string {
+function presenceLabel(state: PresenceState, lastSeen: number | null, look: Look): string {
   switch (state) {
     case "CHAT_ACTIVE":
     case "TERMINAL_OPEN":
       return "Online";
     case "OFFLINE":
     default:
-      return formatLastSeen(lastSeen);
+      return formatLastSeen(lastSeen, look.clock);
   }
 }
 
@@ -44,11 +69,13 @@ export function TopBar({
   peer,
   peerName,
   typing,
-  theme,
+  look,
   searchOpen,
   searchQuery,
+  position,
   notificationsEnabled,
   onSearchChange,
+  onSearchStep,
   onToggleSearch,
   onToggleNotifications,
   onThemeChange,
@@ -57,8 +84,8 @@ export function TopBar({
   onLock,
 }: TopBarProps) {
   const online = peer.connected && peer.state !== "OFFLINE";
-  const nextTheme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-  const terminal = theme === "terminal";
+  const nextTheme = THEMES[(THEMES.indexOf(look.theme) + 1) % THEMES.length];
+  const terminal = look.theme === "terminal";
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -84,6 +111,18 @@ export function TopBar({
     { word: "lock", label: "Lock the chat", icon: Lock, run: onLock },
   ];
 
+  const searchActions: { word: string; label: string; icon: LucideIcon; run: () => void; off?: boolean }[] = [
+    { word: "older", label: "Older match (Enter)", icon: ChevronUp, run: () => onSearchStep(1), off: !position?.total },
+    {
+      word: "newer",
+      label: "Newer match (Shift+Enter)",
+      icon: ChevronDown,
+      run: () => onSearchStep(-1),
+      off: !position?.total,
+    },
+    { word: "close", label: "Close search", icon: X, run: onToggleSearch },
+  ];
+
   return (
     <header className="topbar">
       <div className="topbar__identity">
@@ -95,7 +134,7 @@ export function TopBar({
               ? "Connecting…"
               : typing
                 ? <span className="topbar__typing">typing<i /><i /><i /></span>
-                : presenceLabel(peer.state, peer.lastSeen)}
+                : presenceLabel(peer.state, peer.lastSeen, look)}
           </div>
         </div>
       </div>
@@ -111,17 +150,32 @@ export function TopBar({
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") onToggleSearch();
+              const older = e.key === "ArrowUp" || (e.key === "Enter" && !e.shiftKey);
+              if (!older && e.key !== "ArrowDown" && e.key !== "Enter") return;
+              e.preventDefault();
+              onSearchStep(older ? 1 : -1);
             }}
           />
-          <button
-            type="button"
-            className="topbar__icon-btn"
-            onClick={onToggleSearch}
-            data-tip="Close search"
-            aria-label="Close search"
-          >
-            {terminal ? "close" : <X size={18} />}
-          </button>
+          {position && (
+            <span className="topbar__search-count" role="status">
+              {position.total
+                ? `${position.current || "-"} of ${position.total}${position.more ? "+" : ""}`
+                : "no matches"}
+            </span>
+          )}
+          {searchActions.map(({ word, label, icon: Icon, run, off }) => (
+            <button
+              key={word}
+              type="button"
+              className="topbar__icon-btn"
+              onClick={run}
+              disabled={off}
+              data-tip={label}
+              aria-label={label}
+            >
+              {terminal ? word : <Icon size={18} />}
+            </button>
+          ))}
         </div>
       ) : (
         <div className="topbar__actions">

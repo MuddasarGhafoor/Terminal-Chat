@@ -3,38 +3,27 @@
 // as /search and /settings (see shared/console.ts).
 
 import { useEffect, useRef, useState } from "react";
-import {
-  chatHelp,
-  completeChat,
-  inputPrompt,
-  parseChat,
-  waitingText,
-  type ChatCommand,
-} from "@shared/console";
+import { inputPrompt, linePrefix, waitingText } from "@shared/console";
 import { parseMessageContent, replyPreview } from "@shared/messageText";
-import { MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
-import type { LineStyle, Theme } from "../types";
+import { useCommands, type OuterCommand } from "../hooks/useCommands";
+import { CODE_HINT, MAX_CHARS, useComposer, type ComposerProps } from "../hooks/useComposer";
+import type { Look } from "../types";
 import { EmojiDialog } from "./EmojiDialog";
 import { PromptLine } from "./PromptLine";
 
-/** The commands that are not dealt with here. */
-export type OuterCommand = Exclude<ChatCommand, { name: "emoji" | "help" | "clear" }>;
-
 interface TerminalInputProps extends ComposerProps {
   userName: string;
-  lineStyle: LineStyle;
-  theme: Theme;
-  /** Runs a command; the answer is shown above the line. */
+  look: Look;
   onCommand: (command: OuterCommand) => string | null;
 }
 
 export function TerminalInput(props: TerminalInputProps) {
-  const { userName, peerName, target, onCancelTarget, lineStyle, theme, error, waiting, onCommand } = props;
+  const { userName, peerName, target, onCancelTarget, look, error, waiting, onCommand } = props;
   const fieldRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
-  const { text, type, editing, submit, insert, formatKey } = useComposer(props, fieldRef);
-  /** The answer to the last command. */
-  const [output, setOutput] = useState<{ error: boolean; lines: string[] } | null>(null);
   const [picking, setPicking] = useState(false);
+  const composer = useComposer(props, fieldRef);
+  const { text, type, editing, insert, editKey, inCode } = composer;
+  const { output, closeOutput, enter, complete } = useCommands(composer, onCommand, () => setPicking(true));
 
   // Typing works from anywhere in the window, also after a dialog was closed.
   useEffect(() => {
@@ -46,46 +35,25 @@ export function TerminalInput(props: TerminalInputProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const run = (command: ChatCommand) => {
-    setOutput(null);
-    if (command.name === "help") setOutput({ error: false, lines: chatHelp(false) });
-    else if (command.name === "emoji") setPicking(true);
-    else if (command.name !== "clear") {
-      const answer = onCommand(command);
-      if (answer) setOutput({ error: false, lines: [answer] });
-    }
-  };
-
-  const enter = () => {
-    const line = text.trim();
-    // An edit is always text.
-    const parsed = editing ? { text: line } : parseChat(line);
-    if ("error" in parsed) {
-      setOutput({ error: true, lines: [parsed.error] });
-    } else if ("command" in parsed) {
-      type("");
-      run(parsed.command);
-    } else {
-      setOutput(null);
-      void submit(parsed.text);
-    }
-  };
-
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (editKey(e)) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       enter();
     } else if (e.key === "Escape") {
       e.preventDefault();
       if (target) onCancelTarget();
-      else if (output) setOutput(null);
+      else closeOutput();
     } else if (e.key === "Tab") {
       e.preventDefault();
-      type(completeChat(text), true);
-    } else {
-      formatKey(e);
+      complete();
     }
   };
+
+  // It ends where the names of the messages end.
+  const prompt = inputPrompt(look.lineStyle, userName)
+    .trimEnd()
+    .padStart(linePrefix(look.lineStyle, userName, 0, look.clock).trimEnd().length);
 
   return (
     <div className="line-input">
@@ -96,7 +64,7 @@ export function TerminalInput(props: TerminalInputProps) {
       )}
       {output && (
         <div className={`line-input__output ${output.error ? "is-error" : ""}`} role="status">
-          {output.lines.join("\n")}
+          {output.text}
         </div>
       )}
       {error && (
@@ -113,10 +81,11 @@ export function TerminalInput(props: TerminalInputProps) {
           </button>
         </div>
       )}
+      {inCode && <div className="line-input__output">{CODE_HINT}</div>}
       <PromptLine
-        prompt={inputPrompt(lineStyle, userName)}
+        prompt={`${prompt} `}
         value={text}
-        onChange={(next) => type(next, next.startsWith("/"))}
+        onChange={type}
         onKeyDown={onKeyDown}
         fieldRef={fieldRef}
         label="Message"
@@ -124,7 +93,7 @@ export function TerminalInput(props: TerminalInputProps) {
       />
       {picking && (
         <EmojiDialog
-          theme={theme}
+          theme={look.theme}
           label="Emoji"
           onPick={(emoji) => {
             setPicking(false);

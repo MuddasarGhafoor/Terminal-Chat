@@ -1,5 +1,5 @@
-//! Settings of this device: notifications, what closing the window does, and what
-//! locks the chat.
+//! Settings of this device: notifications, what closing the window does, what
+//! locks and hides the chat, and automatic backups.
 //!
 //! They are plain (non-secret) values in a small file next to the databases, so
 //! they also apply before login. They are never synchronized.
@@ -30,6 +30,9 @@ pub struct DeviceSettings {
     pub close_to_tray: bool,
     /// Locking Windows locks the chat too.
     pub lock_with_system: bool,
+    /// Keep the window out of screenshots, recordings and screen sharing.
+    pub hide_from_capture: bool,
+    pub auto_backup: bool,
     pub panic_key: PanicKey,
 }
 
@@ -39,6 +42,8 @@ impl Default for DeviceSettings {
             notifications_enabled: true,
             close_to_tray: true,
             lock_with_system: true,
+            hide_from_capture: false,
+            auto_backup: true,
             panic_key: PanicKey::default(),
         }
     }

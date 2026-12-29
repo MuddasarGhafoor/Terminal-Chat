@@ -2,20 +2,22 @@
 
 import { useEffect, useState } from "react";
 import { StarOff } from "lucide-react";
+import { clockTime } from "@shared/console";
 import { parseMessageContent, replyPreview } from "@shared/messageText";
 import { api, errorText } from "../api";
 import { useEscape } from "../hooks/useEscape";
-import { formatDateSeparator, formatTime } from "../lib/format";
-import type { Message } from "../types";
+import { formatDateSeparator } from "../lib/format";
+import type { Clock, Message } from "../types";
 
 interface StarredDialogProps {
   peerName: string;
+  clock: Clock;
   onShow: (id: string) => void;
   onUnstar: (message: Message) => Promise<void>;
   onClose: () => void;
 }
 
-export function StarredDialog({ peerName, onShow, onUnstar, onClose }: StarredDialogProps) {
+export function StarredDialog({ peerName, clock, onShow, onUnstar, onClose }: StarredDialogProps) {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +41,7 @@ export function StarredDialog({ peerName, onShow, onUnstar, onClose }: StarredDi
                 <span className="starred__head">
                   {message.direction === "out" ? "You" : peerName}
                   <span className="starred__time">
-                    {formatDateSeparator(message.timestamp)}, {formatTime(message.timestamp)}
+                    {formatDateSeparator(message.timestamp)}, {clockTime(message.timestamp, clock)}
                   </span>
                 </span>
                 <span className="starred__text">{replyPreview(parseMessageContent(message.content).body, 200)}</span>

@@ -104,6 +104,7 @@ export function App() {
       accent: next.accent,
       text_size: next.textSize,
       line_style: next.lineStyle,
+      clock: next.clock,
     };
     for (const [key, value] of Object.entries(saved)) {
       void api.setSetting(key, value).catch(() => undefined);

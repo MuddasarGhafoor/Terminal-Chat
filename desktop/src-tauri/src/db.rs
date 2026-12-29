@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 /// Which salt the key of this database was made with. Written together with the
 /// newly sealed rows when the password changes (see account.rs).
-const KEY_SALT_SETTING: &str = "db_salt";
+pub const KEY_SALT_SETTING: &str = "db_salt";
 
 /// Columns added after the first release: (name, definition).
 const ADDED_COLUMNS: &[(&str, &str)] = &[
@@ -708,10 +708,15 @@ pub fn is_read_acked(conn: &Connection, id: &str) -> AppResult<bool> {
         .unwrap_or(false))
 }
 
-/// Local wall-clock time for a file name, e.g. "2026-12-24-2130".
-pub fn file_stamp() -> AppResult<String> {
+/// The wall-clock time on this computer, which SQLite knows on every system.
+pub fn local_time(format: &str) -> AppResult<String> {
     let conn = Connection::open_in_memory()?;
-    Ok(conn.query_row("SELECT strftime('%Y-%m-%d-%H%M%S', 'now', 'localtime')", [], |r| r.get(0))?)
+    Ok(conn.query_row("SELECT strftime(?1, 'now', 'localtime')", [format], |r| r.get(0))?)
+}
+
+/// The time as part of a file name, e.g. "2026-12-24-213059".
+pub fn file_stamp() -> AppResult<String> {
+    local_time("%Y-%m-%d-%H%M%S")
 }
 
 /// A message as written to a backup file (inside the encrypted part).
@@ -851,6 +856,14 @@ pub fn first_unread(conn: &Connection, local_username: &str) -> AppResult<Option
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?)
+}
+
+/// How many incoming messages are unread, asked without a password.
+pub fn unread_count(path: &Path, local_username: &str) -> u32 {
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .ok()
+        .and_then(|conn| first_unread(&conn, local_username).ok().flatten())
+        .map_or(0, |(_, count)| count as u32)
 }
 
 /// The relay has the read receipts for these messages.

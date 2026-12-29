@@ -30,18 +30,24 @@ export type TextSize = keyof typeof TEXT_SIZES;
 export type LineStyle = "full" | "path" | "short";
 export const LINE_STYLES: readonly LineStyle[] = ["path", "full", "short"];
 
+/** How times are written: 6:06 PM or 18:06. */
+export type Clock = "12" | "24";
+export const CLOCKS: readonly Clock[] = ["12", "24"];
+
 /** How the chat looks on one device. */
 export interface Look {
   theme: Theme;
   accent: Accent;
   textSize: TextSize;
   lineStyle: LineStyle;
+  clock: Clock;
 }
 export const DEFAULT_LOOK: Look = {
   theme: "terminal",
   accent: "green",
   textSize: "normal",
   lineStyle: "path",
+  clock: "12",
 };
 
 /** The value when it is one of the choices, or else the fallback. */
@@ -59,6 +65,7 @@ export function lookFrom(saved: Partial<Record<keyof Look, unknown>>): Look {
     accent: oneOf(ACCENTS, saved.accent, DEFAULT_LOOK.accent),
     textSize: oneOf(Object.keys(TEXT_SIZES) as TextSize[], saved.textSize, DEFAULT_LOOK.textSize),
     lineStyle: oneOf(LINE_STYLES, saved.lineStyle, DEFAULT_LOOK.lineStyle),
+    clock: oneOf(CLOCKS, saved.clock, DEFAULT_LOOK.clock),
   };
 }
 

@@ -7,6 +7,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 use tracing::warn;
 
+use crate::badge;
 use crate::state::AppState;
 use crate::ws_client;
 
@@ -22,6 +23,16 @@ pub fn show(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+/// Keep the window out of screenshots, recordings and screen sharing, or not.
+pub fn apply_capture_setting(app: &AppHandle) {
+    let hidden = app.state::<AppState>().device_settings().hide_from_capture;
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(e) = window.set_content_protected(hidden) {
+            warn!("cannot hide the window from screenshots: {e}");
+        }
     }
 }
 
@@ -62,6 +73,7 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
             state.window_focused.store(*focused, Ordering::SeqCst);
             if *focused {
                 ws_client::send_read_receipts(app);
+                badge::show_on_taskbar(app);
             }
         }
         WindowEvent::CloseRequested { api, .. } => {

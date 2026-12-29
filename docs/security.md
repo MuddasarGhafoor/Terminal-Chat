@@ -108,6 +108,9 @@ person who wrote the original message. A star never leaves your device.
 - A **backup** is encrypted with AES-256-GCM under a key made from your password
   (Argon2id, with a new salt for every file). It shows nothing without the password,
   not even the usernames.
+- An **automatic backup** uses the key of the local database, which is also made from your
+  password, so the password is not kept anywhere. The file name contains your username.
+  A message that was deleted stays in the backups of the days before for up to a week.
 
 ## Good habits
 

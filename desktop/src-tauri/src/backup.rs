@@ -29,12 +29,17 @@ fn aad() -> Vec<u8> {
 pub fn seal(password: &str, messages: &[BackupMessage]) -> AppResult<String> {
     let salt = crypto::random_salt();
     let key = crypto::derive_key32(password, &salt)?;
+    seal_with(&key, &crypto::b64_encode(&salt), messages)
+}
+
+/// The same with a key that was already made from the password and this salt.
+pub fn seal_with(key: &[u8; 32], salt: &str, messages: &[BackupMessage]) -> AppResult<String> {
     let plaintext = serde_json::to_vec(messages)?;
-    let (nonce, ciphertext) = crypto::aead_encrypt(&key, &plaintext, &aad())?;
+    let (nonce, ciphertext) = crypto::aead_encrypt(key, &plaintext, &aad())?;
     Ok(serde_json::to_string(&BackupFile {
         format: FORMAT.into(),
         version: VERSION,
-        salt: crypto::b64_encode(&salt),
+        salt: salt.into(),
         nonce: crypto::b64_encode(&nonce),
         ciphertext: crypto::b64_encode(&ciphertext),
     })?)

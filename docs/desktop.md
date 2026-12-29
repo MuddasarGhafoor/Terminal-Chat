@@ -40,9 +40,12 @@ presence, lock).
 | `control.rs` | Edits, deletions, reactions and pins, which travel inside the encrypted content. |
 | `setup.rs` | First-run setup: creates both accounts or reads a setup file. |
 | `backup.rs` | The encrypted backup file. |
-| `window.rs` | Showing and hiding the window, and the tray icon. |
-| `settings.rs` | Settings of this device (notifications, close to tray, panic key). |
+| `auto_backup.rs` | Automatic backups at midnight and on closing. |
+| `window.rs` | Showing and hiding the window, also from screenshots, and the tray icon. |
+| `settings.rs` | Settings of this device (notifications, close to tray, panic key, backups). |
 | `notifications.rs` | Content-free notifications. |
+| `badge.rs` | The number of new messages on the taskbar and tray icons. |
+| `log_file.rs` | The log file with technical events. |
 | `shortcut.rs` | The panic key, caught for the whole computer. |
 | `commands.rs` | The IPC command surface the frontend calls. |
 | `state.rs` | In-memory app state (session, relay handle, presence, device id, device settings). |
@@ -53,8 +56,8 @@ presence, lock).
 commands and the password; `Chat.tsx` is the live message list and wiring. The chat
 is drawn as lines or as bubbles by the same `MessageList.tsx` and
 `MessageBubble.tsx`; what differs is where you type: `TerminalInput.tsx` (the last
-line, with commands) or `Composer.tsx` (the message box). Both share
-`hooks/useComposer.ts`, and the two consoles share `PromptLine.tsx`. Around them:
+line) or `Composer.tsx` (the message box). Both share `hooks/useComposer.ts` (text and
+code) and `hooks/useCommands.ts`, and the two consoles share `PromptLine.tsx`. Around them:
 `TopBar.tsx` (peer presence + actions + search),
 `MessageMenu.tsx`, `PinnedBar.tsx`, `StarredDialog.tsx`, `SettingsDialog.tsx` with
 one file per section, and `Setup.tsx` (first run). The reply/emoji/link/formatting
