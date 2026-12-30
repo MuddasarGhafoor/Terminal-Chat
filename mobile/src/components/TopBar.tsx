@@ -16,9 +16,11 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react-native';
+import {DEMO_STATE} from '@shared/demo';
 import {formatLastSeen} from '@shared/format';
 import {THEMES, type Look, type PeerStatus, type Theme} from '@shared/types';
 
+import {inDemo} from '../lib/demo';
 import {TERMINAL, useColors} from '../theme/theme';
 
 /** Where the search is: the newest match is number 1. */
@@ -87,7 +89,9 @@ export function TopBar({
     : typing
       ? 'typing…'
       : online
-        ? 'Online'
+        ? inDemo()
+          ? DEMO_STATE
+          : 'Online'
         : formatLastSeen(peer.lastSeen, look.clock);
 
   const actions: Action[] = [

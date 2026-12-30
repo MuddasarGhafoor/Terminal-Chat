@@ -8,6 +8,13 @@ name: Phone app
 
 on:
   workflow_dispatch:
+  # release.yml uses it too.
+  workflow_call:
+    inputs:
+      needs-key:
+        description: Stop when there is no signing key
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -19,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phone-app
+  group: phone-app-${{ github.workflow }}
   cancel-in-progress: true
 
 jobs:
@@ -68,6 +75,21 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+
+      # An update needs the same signature as the app it replaces, so a release is never made
+      # without the key. Other builds are: they get the signature of the template.
+      - name: Put the signing key in its place
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          NEEDS_KEY: ${{ inputs.needs-key }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            printf '%s' "$SIGNING_KEY" > signing-key.json
+          elif [ "$NEEDS_KEY" = true ]; then
+            echo "::error::The secret ANDROID_SIGNING_KEY is missing. See docs/setup.md."
+            exit 1
+          fi
+
       - run: pnpm prebuild
 
       # The C++ code first and one library at a time, then the rest: both at once can need more
@@ -82,6 +104,12 @@ jobs:
           build :app:mergeReleaseNativeLibs --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g"
           build :app:assembleRelease --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
           cp app/build/outputs/apk/release/app-release.apk ../terminalchat.apk
+
+      - name: Check the signature
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs terminalchat.apk | tee signature.txt
+          if [ -f signing-key.json ]; then grep -q "CN=TerminalChat" signature.txt; fi
 
       - uses: actions/upload-artifact@v7
         with:

@@ -12,6 +12,10 @@ accounts, encryption, and the relay.
 - **Commands.** `chat` opens the chat and `settings` the settings, after asking for
   your password, PIN or fingerprint. `help`, `version`, `clear` and `exit` do what they say. On desktop
   Tab finishes a word and the arrow keys bring back earlier commands.
+- **Demo.** `demo` opens a chat with a made-up friend, to try everything without an account or
+  a relay. The friend answers, reacts and reads. Nothing is sent anywhere, and all of it, the
+  settings too, is forgotten when you lock the chat or close the app. With an account it
+  works as well, and your real chat is not touched.
 - **PIN.** Set 4 to 8 digits in Settings and you do not have to type the long password every
   time. On the desktop the password is needed once after each start of the app and the PIN
   opens the chat after that. On the phone the PIN also works right after the start. After
@@ -70,9 +74,12 @@ accounts, encryption, and the relay.
   always has a blue one.
 - **Columns.** Dot, time and name are always at the same place, and the icons for edited,
   pinned and starred have a column of their own at the right edge. On the desktop the texts
-  of both people start at the same point and a long one goes on under itself; the narrow
-  screen of a phone uses the whole width instead. When you point at a message on the desktop,
-  the words reply, react and more show up beside the icons. On the phone, hold it.
+  of both people start at the same point and a long one goes on under itself. When you point
+  at a message there, the words reply, react and more show up beside the icons.
+- **Two lines on the phone.** The first has the dot, time and name, then the icons to reply,
+  react and for more, then those for edited, pinned and starred. The text, code or file starts
+  on the next line and uses the whole width. So does what you type. Holding a message
+  opens its menu as well.
 - **Time and dot on the right.** Settings move one or both to the right edge.
   With both there the line starts with `alpha\`. The icons and buttons are left of them.
 - **Reactions are a word.** Below the message it says `[reacted]`. Point at it to see the emoji
@@ -98,6 +105,7 @@ typing `//` first.
 | `/search TEXT`, `/starred` | Find messages, or show the starred ones |
 | `/emoji` | Pick an emoji |
 | `/file`, `/location` | Send files, or where you are |
+| `/photo`, `/video` | Take a photo or a video with the camera (phone only) |
 | `/voice` | Record a voice message |
 | `/alerts on` or `off` | Notifications |
 | `/view terminal`, `dark` or `light` | Change the view |
@@ -141,6 +149,8 @@ it on the phone.
 
 - **Send anything up to 2 GB.** Use the paperclip or `/file`; on the desktop you can also drop
   files on the chat or paste them. The app asks before it sends.
+- **Camera (phone only).** The camera button in the message box, or `/photo` and `/video`, opens
+  the camera of the phone. You see the photo or video before it is sent.
 - **Directly from app to app.** A file never goes through the relay, so it costs nothing
   there. It moves while both apps are running and were unlocked once, also when the chat
   is locked again or the window is closed to the tray.
@@ -236,8 +246,10 @@ it on the phone.
 
 ## Message box (dark and light views)
 
-- **Auto-growing text box** that scrolls without a visible scrollbar.
-- **Send** with Enter (Shift+Enter for a new line), paper-plane icon.
+- **Auto-growing text box** that gets a thin scrollbar when the text is long.
+- **One line on the phone**: the emoji button at the left end of the box, the paperclip and the camera
+  at the right end. The round button beside it records, or sends as soon as there is text.
+- **Send** with Enter on the desktop (Shift+Enter for a new line), or with the paper plane.
 - **Full offline emoji picker** - all emoji, search, skin tones, and frequently
   used, with no network.
 
@@ -258,8 +270,8 @@ it on the phone.
   colours, as in the terminal view.
 - **Small animations** for new messages and dialogs, left out when Windows is set to
   show none.
-- **Custom themed scrollbars**; on mobile the indicator
-  fades in while scrolling and out when idle.
+- **Own scrollbars, lists and calendar** in the colours of the app, everywhere. On the phone
+  the bar fades in while you scroll and out when you stop.
 
 ## Privacy & storage
 
@@ -290,6 +302,14 @@ it on the phone.
 - **A full relay is no dead end.** If the relay has no room for more
   messages, a line in the chat says how many are waiting. They are sent
   automatically as soon as there is room.
+
+## Updates
+
+- **Look for updates** in Settings asks the release page of the project on GitHub for the newest
+  version, only when you press the button. If there is one, a button opens the page in the
+  browser. The app installs nothing by itself.
+- An app that was made for one person, with the account inside, says that a new version
+  exists but does not offer the public one.
 
 ## Deliberate non-features
 

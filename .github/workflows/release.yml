@@ -1,0 +1,92 @@
+# Builds the Windows installer and the phone app, both WITHOUT any account, and puts them on a
+# release page. It starts when a version tag is pushed, such as v1.1.0. The page is a draft:
+# nobody else sees it, and the apps do not offer it as an update, until you publish it.
+#
+# Started by hand it only builds. The files are at the bottom of the run's page then.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  phone:
+    uses: ./.github/workflows/phone-app.yml
+    secrets: inherit
+    with:
+      needs-key: ${{ startsWith(github.ref, 'refs/tags/v') }}
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Make sure that there is no account inside
+        run: "! ls desktop/src-tauri/bundled-config/*.json 2>/dev/null"
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.21.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Compare the version with the tag
+        run: |
+          version=$(node scripts/version.mjs)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but the version in the files is $version."
+            exit 1
+          fi
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: desktop
+      # The tests need the pages of the app to be there.
+      - run: pnpm build
+        working-directory: desktop
+      - run: cargo test --locked --workspace
+      - run: pnpm tauri build --bundles nsis -- --locked
+        working-directory: desktop
+      - run: cp target/release/bundle/nsis/*-setup.exe terminalchat-windows.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: terminalchat-windows.exe
+          path: terminalchat-windows.exe
+          compression-level: 0
+          retention-days: 14
+
+  page:
+    needs: [phone, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Make the draft
+        run: |
+          mv files/terminalchat.apk files/terminalchat-android.apk
+          gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag \
+            --title "TerminalChat ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md

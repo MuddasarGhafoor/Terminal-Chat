@@ -6,7 +6,8 @@
 // websocket stay alive so messages keep flowing.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, on } from "./api";
+import { api, backendEvents } from "./api";
+import { endDemo, inDemo } from "./demo";
 import { useIdle } from "./hooks/useIdle";
 import { usePanicKey } from "./hooks/usePanicKey";
 import { currentLook, looksFrom, looksToSave, withLook } from "@shared/looks";
@@ -52,6 +53,7 @@ export function App() {
         username: null,
         appVersion: "1.0.0",
         decoyTerminal: false,
+        builtIn: false,
       });
     }
   }, []);
@@ -77,10 +79,13 @@ export function App() {
   }, [chatOpen, bootstrap?.configured]);
 
   // No confirmation, no animation.
-  const lock = useCallback(() => setChat(null), []);
+  const lock = useCallback(() => {
+    if (inDemo()) endDemo();
+    setChat(null);
+  }, []);
 
   useEffect(() => {
-    const unlisten = on.lock(lock);
+    const unlisten = backendEvents.lock(lock);
     return () => {
       void unlisten.then((fn) => fn());
     };
@@ -101,7 +106,7 @@ export function App() {
       })
       .catch(() => undefined);
     setChat({ session, goal });
-    startTransfers();
+    if (!inDemo()) startTransfers();
   }, []);
 
   // A file that is dropped where nothing takes it must not replace the app.
@@ -127,6 +132,11 @@ export function App() {
     },
     [looks]
   );
+
+  // The busy terminal is what hides the real chat.
+  const handleDecoyChange = useCallback((enabled: boolean) => {
+    if (!inDemo()) setDecoy(enabled);
+  }, []);
 
   const handleAutoLockChange = useCallback((minutes: number) => {
     setAutoLock(minutes);
@@ -156,7 +166,7 @@ export function App() {
           onLookChange={handleLookChange}
           onAutoLockChange={handleAutoLockChange}
           onPanicKeyChange={setPanicKey}
-          onDecoyChange={setDecoy}
+          onDecoyChange={handleDecoyChange}
           onLock={lock}
         />
       )}

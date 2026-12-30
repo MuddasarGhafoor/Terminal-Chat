@@ -21,6 +21,7 @@ import type {Look, Message} from '@shared/types';
 import {useColors} from '../theme/theme';
 import {GrowContext} from './LongText';
 import {MessageBubble, type BubbleActions} from './MessageBubble';
+import {useScrollBar} from './Scroll';
 
 /** Messages that came in while nobody was looking. */
 export interface Unread {
@@ -57,9 +58,6 @@ interface Props extends BubbleActions {
 const END_DISTANCE = 80;
 /** Space above the "New messages" line when it is scrolled to. */
 const LINE_MARGIN = 40;
-/** The bar disappears this long after the last scrolling. */
-const BAR_MS = 1200;
-const MIN_BAR = 28;
 
 const isAfter = (a: Message, b: Message) =>
   a.timestamp > b.timestamp || (a.timestamp === b.timestamp && a.id > b.id);
@@ -104,36 +102,19 @@ export function MessageList({
   const data = useMemo(() => [...messages].reverse(), [messages]);
   const last = data[0];
 
-  // --- the bar at the side ---------------------------------------------------------------
-  const [barTop] = useState(() => new Animated.Value(0));
-  const [barShown] = useState(() => new Animated.Value(0));
-  const [barHeight, setBarHeight] = useState(0);
-  const barTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(barTimer.current), []);
+  const {props: scrolling, bar} = useScrollBar({inverted: true});
 
   const reached = (end: boolean) => {
     if (end !== atEnd) setAtEnd(end);
     if (end && last && seen?.id !== last.id) setSeen(last);
   };
 
-  const onScroll = ({nativeEvent}: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const {contentOffset, contentSize, layoutMeasurement} = nativeEvent;
-    offset.current = contentOffset.y;
-    const end = contentOffset.y < END_DISTANCE;
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrolling.onScroll(event);
+    offset.current = event.nativeEvent.contentOffset.y;
+    const end = offset.current < END_DISTANCE;
     if (end && !atEnd) begun.current = last?.id ?? null;
     reached(end);
-
-    const room = contentSize.height - layoutMeasurement.height;
-    if (room < 1) return;
-    const height = Math.max(MIN_BAR, layoutMeasurement.height ** 2 / contentSize.height);
-    if (Math.abs(height - barHeight) > 2) setBarHeight(height);
-    barTop.setValue((1 - Math.max(0, Math.min(1, contentOffset.y / room))) * (layoutMeasurement.height - height));
-    Animated.timing(barShown, {toValue: 1, duration: 100, useNativeDriver: true}).start();
-    clearTimeout(barTimer.current);
-    barTimer.current = setTimeout(
-      () => Animated.timing(barShown, {toValue: 0, duration: 400, useNativeDriver: true}).start(),
-      BAR_MS,
-    );
   };
 
   const toEnd = (animated: boolean) => list.current?.scrollToOffset({offset: 0, animated});
@@ -244,9 +225,8 @@ export function MessageList({
           windowSize={11}
           onEndReachedThreshold={1}
           onEndReached={() => hasMore && onLoadOlder()}
+          {...scrolling}
           onScroll={onScroll}
-          scrollEventThrottle={16}
-          showsVerticalScrollIndicator={false}
           // At the end nothing has to be held: everything stays there by itself.
           maintainVisibleContentPosition={atEnd ? undefined : {minIndexForVisible: 0}}
           onScrollToIndexFailed={({index, averageItemLength}) => {
@@ -262,13 +242,7 @@ export function MessageList({
           keyboardDismissMode={terminal ? 'none' : 'interactive'}
         />
       </GrowContext.Provider>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.bar,
-          {height: barHeight, backgroundColor: colors.fgFaint, opacity: barShown, transform: [{translateY: barTop}]},
-        ]}
-      />
+      {bar}
       {!atEnd && (
         <Pressable
           style={[
@@ -302,7 +276,6 @@ const styles = StyleSheet.create({
   dayPill: {paddingHorizontal: 11, paddingVertical: 4, borderRadius: 8, overflow: 'hidden'},
   news: {flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 8, paddingHorizontal: 12},
   newsLine: {flex: 1, height: 1, opacity: 0.6},
-  bar: {position: 'absolute', top: 0, right: 2, width: 4, borderRadius: 2},
   jump: {
     position: 'absolute',
     right: 14,

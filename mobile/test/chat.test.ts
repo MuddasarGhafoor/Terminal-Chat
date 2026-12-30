@@ -5,11 +5,10 @@ import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {before, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {encodeReply, parseMessageContent} from '@shared/messageText';
+import {encodeFile, encodeReply, parseMessageContent} from '@shared/messageText';
 import {FILE_STATE, STATUS} from '@shared/types';
 
 import {api, on} from '../src/core/api';
-import {encodeFile} from '../src/core/control';
 import {sealBackup} from '../src/core/backup';
 import {gcmSeal, blockNonce} from '../src/core/crypto';
 import {currentSession} from '../src/core/state';

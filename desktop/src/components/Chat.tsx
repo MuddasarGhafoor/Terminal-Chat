@@ -589,6 +589,9 @@ export function Chat({
       case "file":
         pickRef.current?.click();
         return null;
+      case "photo":
+      case "video":
+        return "The camera can be used in the phone app. To send a file, enter /file.";
       case "voice":
         if (target?.kind === "edit") cancelTarget();
         stopPlaying();

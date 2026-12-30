@@ -7,7 +7,8 @@ import {isPin} from '@shared/console';
 import {api} from '../core/api';
 import {useOptions} from '../lib/useOptions';
 import {SecretForm} from './SecretForm';
-import {Button, Group, Note, Row, Select, SwitchRow} from './ui';
+import {Select} from './Select';
+import {Button, Group, Note, Row, SwitchRow} from './ui';
 
 interface Props {
   /** The chat is empty now. */

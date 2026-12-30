@@ -63,7 +63,7 @@ phone opens on a desktop and vice versa.
   There is no in-app registration by design, so all keys come from here.
 - **`proto/`** - the WebSocket wire-protocol types, in Rust.
 - **`shared/`** - cross-client TypeScript: the protocol mirror, message/reply/emoji
-  logic, and shared types.
+  logic, shared types, and the made-up friend of the demo.
 
 The first four are a **Cargo workspace** (one Rust build). `desktop/`, `mobile/`,
 and `shared/` are JavaScript/TypeScript packages.
@@ -86,7 +86,9 @@ Each client is a **UI** on top of a **core** that does the real work.
 The UI has two screens: the **start screen**, a console that asks for the password
 after the command `chat` or `settings`, and the **chat**. Locking (the lock button,
 the panic key, being idle, locking Windows) goes back to the start screen, but
-never tears down the live session. The words and commands of both screens are in
+never tears down the live session. The UI reaches the core only through one object, `api`. For
+the command `demo` a made-up friend takes its place, so the whole UI works without an account
+and without a relay. The words and commands of both screens are in
 `shared/console.ts`, so they are the same on every device.
 
 ---

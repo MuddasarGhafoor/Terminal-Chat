@@ -15,6 +15,14 @@ and one key press locks it again.
 
 ---
 
+## Try it in one minute
+
+Get the Windows installer or the Android app from the
+[release page](https://github.com/MuddasarGhafoor/Terminal-Chat/releases/latest), open it and
+enter `demo`. You chat with a made-up friend: no account, no server, and nothing is saved.
+
+---
+
 ## Start here
 
 - **New to the project?** Read **[GUIDE.md](GUIDE.md)** - it tells you which docs
@@ -65,6 +73,7 @@ See [docs/setup.md](docs/setup.md) for the one-time prerequisites.
   directly from one app to the other. They wait until both people are online and go on
   where they stopped.
 - **Live location** between two phones, directly and on a map inside the app.
+- **Camera, photos and voice messages** right from the message box of the phone.
 - **PIN and fingerprint**, so the long password is not needed every time.
 - **Content-free notifications.** They only say "New message", never a name or the
   text.
@@ -93,8 +102,9 @@ terminal-chat/                 # Cargo workspace + JS monorepo
 ├── package.json               # root scripts: setup:demo, relay, build:all, dev:setup, …
 ├── Cargo.toml                 # Rust workspace (desktop backend, relay, keytool, provision, proto)
 ├── Dockerfile / fly.toml      # relay cloud deployment (Fly.io)
+├── .github/                   # builds the public apps and the release page
 │
-├── scripts/                   # build-all.mjs, dev-setup.mjs, provision-mobile.mjs, icons
+├── scripts/                   # build-all.mjs, dev-setup.mjs, provision-mobile.mjs, version.mjs
 ├── config/                    # generated per-user credentials (git-ignored)
 │
 ├── desktop/                   # Tauri desktop app (Rust backend + React frontend)
@@ -125,5 +135,5 @@ Doing things (steps and commands):
 
 ## License
 
-MIT. This is reference software; review and harden it before trusting it with
+[MIT](LICENSE). This is reference software; review and harden it before trusting it with
 high-risk communications.

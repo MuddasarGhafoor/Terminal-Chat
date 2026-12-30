@@ -1,4 +1,4 @@
-// Lets the person choose files, pictures and videos of this phone.
+// Lets the person choose files, pictures and videos of this phone, or make new ones.
 
 import {Image} from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
@@ -7,7 +7,9 @@ import * as ImagePicker from 'expo-image-picker';
 import {fileKind} from '@shared/files';
 
 import type {NewFile} from '../core/api';
+import {MessageError} from '../core/errors';
 import {outside} from './outside';
+import {nameStamp} from './time';
 
 export interface PickedFile extends NewFile {
   size: number;
@@ -36,6 +38,34 @@ export async function pickFiles(): Promise<PickedFile[]> {
       ...(fileKind(name) === 'picture' && (await pixels(uri))),
     })),
   );
+}
+
+/** Take a photo or a video with the camera of the phone. It is only sent, and does not get
+ *  into the gallery. */
+export async function takeWithCamera(film: boolean): Promise<PickedFile[]> {
+  const {granted, canAskAgain} = await outside(ImagePicker.requestCameraPermissionsAsync());
+  if (!granted) {
+    throw new MessageError(
+      canAskAgain
+        ? 'The app may not use the camera.'
+        : 'The app may not use the camera. Allow it in the settings of your phone, under Apps, TerminalChat, Permissions.',
+    );
+  }
+  let assets;
+  try {
+    ({assets} = await outside(
+      ImagePicker.launchCameraAsync({mediaTypes: film ? 'videos' : 'images', quality: 1, exif: false}),
+    ));
+  } catch {
+    throw new MessageError('The camera could not be opened.');
+  }
+  return (assets ?? []).map(({uri, fileSize, width, height}) => ({
+    uri,
+    name: `${film ? 'Video' : 'Photo'} ${nameStamp()}${uri.slice(uri.lastIndexOf('.'))}`,
+    size: fileSize ?? new File(uri).size ?? 0,
+    width,
+    height,
+  }));
 }
 
 export async function pickPictures(): Promise<PickedFile[]> {

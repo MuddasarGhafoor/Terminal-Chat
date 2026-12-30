@@ -1,9 +1,9 @@
 // What a line of the terminal view starts with:
 //   ● 05:44 AM|alpha\
-// The same as in desktop/src/components/LineStart.tsx, but the text goes on below it,
+// The same as in desktop/src/components/LineStart.tsx, but the text begins below it,
 // because a phone is narrow.
 
-import {Text} from 'react-native';
+import {Text, type StyleProp, type TextStyle} from 'react-native';
 import {clockTime} from '@shared/console';
 import {STATUS, type Clock, type Look, type Message, type Part} from '@shared/types';
 
@@ -59,19 +59,19 @@ export function LineStart({name, mine, look, message}: Props) {
         </Text>
       )}
       {name}
-      <Text style={{color: colors.fgFaint}}>{END} </Text>
+      <Text style={{color: colors.fgFaint}}>{END}</Text>
     </Text>
   );
 }
 
 /** Time and dot at the right edge, when they are there. */
-export function LineEnd({look, message}: {look: LineLook; message: Message}) {
+export function LineEnd({look, message, style}: {look: LineLook; message: Message; style: StyleProp<TextStyle>}) {
   const colors = useColors();
   const time = has(look, 'time', 'right');
   const dot = has(look, 'ticks', 'right');
   if (!time && !dot) return null;
   return (
-    <Text style={{color: colors.fgFaint}}>
+    <Text style={[style, {color: colors.fgFaint}]}>
       {time && timeOf(message, look.clock)}
       {time && dot && NBSP}
       {dot && <Dot message={message} />}

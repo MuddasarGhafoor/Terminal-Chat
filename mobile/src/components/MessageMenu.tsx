@@ -1,6 +1,6 @@
 // The menu of one message, opened by holding it.
 
-import {Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Modal, Pressable, StyleSheet, View} from 'react-native';
 import {
   Copy,
   Download,
@@ -9,7 +9,6 @@ import {
   Pencil,
   Pin,
   PinOff,
-  Plus,
   Reply,
   Star,
   StarOff,
@@ -19,9 +18,11 @@ import {
 import {liveUntil} from '@shared/files';
 import type {FileAction} from '@shared/fileStatus';
 import {parseMessageContent} from '@shared/messageText';
-import {QUICK_REACTIONS, type Message} from '@shared/types';
+import type {Message} from '@shared/types';
 
 import {useColors} from '../theme/theme';
+import {ReactionRow} from './ReactionRow';
+import {Scroll} from './Scroll';
 import {Button, Dialog, Words} from './ui';
 
 interface Props {
@@ -48,9 +49,6 @@ export function MessageMenu(props: Props) {
   const {file} = parseMessageContent(message.content);
   const live = liveUntil(message);
   const isText = !file && live === null;
-  const mine = message.myReaction;
-  // A less common reaction of yours is shown too, so it can be taken back.
-  const choices = mine && !QUICK_REACTIONS.includes(mine) ? [...QUICK_REACTIONS, mine] : QUICK_REACTIONS;
   const then = (action: () => void) => () => {
     onClose();
     action();
@@ -77,24 +75,14 @@ export function MessageMenu(props: Props) {
           ]}>
           {!message.deleted && (
             <View style={styles.reactions}>
-              {choices.map(emoji => (
-                <Pressable
-                  key={emoji}
-                  style={[
-                    styles.reaction,
-                    {borderRadius: colors.radius},
-                    emoji === mine && {backgroundColor: colors.border, borderColor: colors.accent},
-                  ]}
-                  onPress={then(() => props.onReact(emoji === mine ? '' : emoji))}>
-                  <Text style={styles.emoji}>{emoji}</Text>
-                </Pressable>
-              ))}
-              <Pressable style={styles.reaction} onPress={then(props.onMoreReactions)} accessibilityLabel="More emoji">
-                <Plus size={22} color={colors.fgDim} />
-              </Pressable>
+              <ReactionRow
+                message={message}
+                onReact={emoji => then(() => props.onReact(emoji))()}
+                onMore={then(props.onMoreReactions)}
+              />
             </View>
           )}
-          <ScrollView style={styles.items}>
+          <Scroll>
             {!message.deleted && (
               <>
                 {item('Reply', Reply, props.onReply)}
@@ -108,7 +96,7 @@ export function MessageMenu(props: Props) {
               </>
             )}
             {item('Delete', Trash2, props.onDelete, true)}
-          </ScrollView>
+          </Scroll>
         </View>
       </Pressable>
     </Modal>
@@ -124,14 +112,15 @@ export function DeleteMessageDialog({message, onDelete, onClose}: {
   return (
     <Dialog
       title="Delete message?"
+      stacked
       onClose={onClose}
       buttons={
         <>
-          <Button label="Cancel" onPress={onClose} />
-          <Button label="Delete for me" kind="danger" onPress={() => onDelete(false)} />
           {message.direction === 'out' && !message.deleted && (
             <Button label="Delete for everyone" kind="danger" onPress={() => onDelete(true)} />
           )}
+          <Button label="Delete for me" kind="danger" onPress={() => onDelete(false)} />
+          <Button label="Cancel" onPress={onClose} />
         </>
       }>
       <Words dim>This cannot be undone.</Words>
@@ -142,10 +131,7 @@ export function DeleteMessageDialog({message, onDelete, onClose}: {
 const styles = StyleSheet.create({
   overlay: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24},
   box: {width: '100%', maxWidth: 330, maxHeight: '86%', borderWidth: 1, overflow: 'hidden'},
-  reactions: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', padding: 8},
-  reaction: {width: 40, height: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent'},
-  emoji: {fontSize: 24},
-  items: {flexGrow: 0},
+  reactions: {padding: 8},
   item: {flexDirection: 'row', alignItems: 'center', gap: 14, borderTopWidth: 1, paddingHorizontal: 18, paddingVertical: 13},
   label: {fontSize: 15},
 });

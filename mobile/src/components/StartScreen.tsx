@@ -9,7 +9,6 @@ import {
   BackHandler,
   Keyboard,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -32,10 +31,12 @@ import {
 
 import {version} from '../../package.json';
 import {api, errorText, type Bootstrap, type LoginResult} from '../core/api';
+import {startDemo} from '../lib/demo';
 import {pickText} from '../lib/pick';
 import {useBack} from '../lib/useBack';
 import {FONT_MONO, TERMINAL} from '../theme/theme';
 import {DecoyTerminal} from './DecoyTerminal';
+import {Scroll} from './Scroll';
 
 /** What the password was asked for. */
 export type Goal = 'chat' | 'settings';
@@ -185,6 +186,9 @@ export function StartScreen({bootstrap, onAuthenticated, onAccountReady}: Props)
         else if (configError) complain(configError);
         else void ask(command);
         break;
+      case 'demo':
+        onAuthenticated(startDemo(), 'chat');
+        break;
       case 'setup':
         if (needsSetup) void setup();
         else say('This app already has an account.', '');
@@ -226,8 +230,9 @@ export function StartScreen({bootstrap, onAuthenticated, onAccountReady}: Props)
   const Icon = shown ? EyeOff : Eye;
 
   return (
-    <ScrollView
+    <Scroll
       ref={scrollRef}
+      fill
       style={styles.screen}
       contentContainerStyle={styles.content}
       onContentSizeChange={toEnd}
@@ -288,12 +293,12 @@ export function StartScreen({bootstrap, onAuthenticated, onAccountReady}: Props)
       )}
       {/* A tap anywhere below brings the keyboard. */}
       <Pressable style={styles.rest} onPress={() => fieldRef.current?.focus()} accessible={false} />
-    </ScrollView>
+    </Scroll>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {flex: 1, backgroundColor: TERMINAL.bg},
+  screen: {backgroundColor: TERMINAL.bg},
   content: {flexGrow: 1, paddingHorizontal: 12, paddingVertical: 10},
   text: {fontFamily: FONT_MONO, fontSize: 13, lineHeight: 19, color: TERMINAL.fg},
   error: {color: TERMINAL.red},

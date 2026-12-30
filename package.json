@@ -9,6 +9,7 @@
     "keytool": "cargo run --release -p terminalchat-keytool --",
     "icons": "pnpm -C desktop tauri icon src/assets/logo.svg",
     "dev:setup": "node scripts/dev-setup.mjs",
+    "version:set": "node scripts/version.mjs",
     "build:all": "node scripts/build-all.mjs",
     "build:all:desktop": "node scripts/build-all.mjs --desktop-only",
     "build:all:mobile": "node scripts/build-all.mjs --mobile-only",

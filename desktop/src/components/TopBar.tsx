@@ -23,7 +23,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { THEMES, type Look, type PeerStatus, type PresenceState, type Theme } from "../types";
+import { DEMO_STATE } from "@shared/demo";
 import { formatLastSeen } from "@shared/format";
+import { inDemo } from "../demo";
 
 /** Where the search is: the newest match is number 1. */
 export interface SearchPosition {
@@ -59,7 +61,7 @@ function presenceLabel(state: PresenceState, lastSeen: number | null, look: Look
   switch (state) {
     case "CHAT_ACTIVE":
     case "TERMINAL_OPEN":
-      return "Online";
+      return inDemo() ? DEMO_STATE : "Online";
     case "OFFLINE":
     default:
       return formatLastSeen(lastSeen, look.clock);

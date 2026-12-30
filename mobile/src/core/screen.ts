@@ -5,9 +5,9 @@ import {allowScreenCaptureAsync, preventScreenCaptureAsync} from 'expo-screen-ca
 import {state} from './state';
 
 /** As the settings say. It needs a window, so it is called again when there is one. */
-export async function applyHiding(): Promise<void> {
+export async function applyHiding(hide = state.options.hideScreen): Promise<void> {
   try {
-    await (state.options.hideScreen ? preventScreenCaptureAsync() : allowScreenCaptureAsync());
+    await (hide ? preventScreenCaptureAsync() : allowScreenCaptureAsync());
   } catch {
     // There is no window yet.
   }

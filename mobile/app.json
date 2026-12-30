@@ -8,13 +8,12 @@
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.terminalchat.mobile",
-      "versionCode": 1,
+      "versionCode": 10000,
       "allowBackup": false,
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize",
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "adaptiveIcon": {
@@ -31,7 +30,7 @@
       ["expo-audio", {"enableBackgroundPlayback": false}],
       ["expo-location", {"isAndroidForegroundServiceEnabled": true}],
       ["expo-secure-store", {"configureAndroidBackup": false}],
-      ["expo-image-picker", {"cameraPermission": false}],
+      ["expo-image-picker", {"cameraPermission": "To send photos and videos you take."}],
       "expo-video",
       "./plugins/android.js"
     ]

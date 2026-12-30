@@ -2,13 +2,14 @@
 // as its code; what does not fit is scrolled sideways.
 
 import React, {useEffect, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Pressable, StyleSheet, Text, View} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {highlightCode} from '@shared/highlight';
 
 import {FONT_MONO, useColors} from '../theme/theme';
 import {CodeText} from './CodeText';
 import {FOLD_FROM, RestButton, SHOWN_LINES, useGrowing} from './LongText';
+import {Scroll} from './Scroll';
 
 /** The button says so for this long. */
 const COPIED_MS = 1500;
@@ -50,9 +51,9 @@ export function CodeBlock({code, lang, children}: Props) {
           <Text style={[font, {color: colors.fgDim}]}>{result ?? 'copy'}</Text>
         </Pressable>
       </View>
-      <ScrollView horizontal persistentScrollbar contentContainerStyle={styles.text}>
+      <Scroll horizontal always contentContainerStyle={styles.text}>
         <Text style={[font, {color: colors.fg}]}>{children ?? <CodeText tokens={highlightCode(shown, lang)} />}</Text>
-      </ScrollView>
+      </Scroll>
       {long && (
         <View style={[styles.rest, {borderTopColor: colors.border}]}>
           <RestButton open={open} rest={`show ${lines.length - SHOWN_LINES} more lines`} onPress={() => setOpen(opening(!open))} />

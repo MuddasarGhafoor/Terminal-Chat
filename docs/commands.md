@@ -135,31 +135,33 @@ cargo build --release        # rebuild all Rust crates
 
 ## 6. Deploy the relay (Fly.io)
 
+`NAME` is the name you choose for your relay.
+
 ```bash
-fly launch --no-deploy
+fly apps create NAME
 ```
 
 ```bash
-fly deploy --remote-only
+fly deploy --remote-only --app NAME
 ```
 
 ```bash
-fly status
+fly status --app NAME
 ```
 
 ```bash
-fly logs
+fly logs --app NAME
 ```
 
 ```bash
-fly apps restart terminalchat-relay
+fly apps restart NAME
 ```
 
 Point apps at the cloud relay, then redeploy:
 
 ```bash
 pnpm setup:demo -- --relay-url wss://<your-app-name>.fly.dev --relay-bind 0.0.0.0:8080
-fly deploy --remote-only
+fly deploy --remote-only --app NAME
 ```
 
 ## 7. Build the four installable apps
@@ -194,6 +196,31 @@ pnpm -C mobile bundle:android  # AAB  → mobile/android/app/build/outputs/bundl
 The phone app without an account is built by GitHub after every push that changes it. Open the
 page **Actions** of the repository, then the newest run of **Phone app**, and download
 `terminalchat.apk` at the bottom.
+
+## 9. A release for everyone
+
+Once: make the key for the phone app, keep a copy, and save its content on GitHub as the secret
+`ANDROID_SIGNING_KEY`.
+
+```bash
+pnpm -C mobile signing-key
+```
+
+Every time: set the version, commit and push it, then push a tag with the same number.
+
+```bash
+pnpm version:set 1.1.0
+```
+
+```bash
+git tag v1.1.0
+```
+
+```bash
+git push origin v1.1.0
+```
+
+GitHub builds both apps and prepares a draft on the page **Releases**.
 
 ## Tests & checks
 

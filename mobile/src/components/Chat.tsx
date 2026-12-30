@@ -7,7 +7,7 @@
 // chat: the core reconnects by itself.
 
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {AppState, Keyboard, StyleSheet, View} from 'react-native';
+import {AppState, Keyboard, StyleSheet, View, type ViewInstance} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {liveUntil} from '@shared/files';
 import type {FileAction} from '@shared/fileStatus';
@@ -16,7 +16,7 @@ import {THEMES, type Look, type Message, type MessageStatus, type PeerStatus} fr
 
 import {api, errorText, on, type LoginResult, type NewFile} from '../core/api';
 import {endShare, endShares, stopSharing} from '../lib/live';
-import {pickFiles, pickPictures, type PickedFile} from '../lib/pick';
+import {pickFiles, pickPictures, takeWithCamera, type PickedFile} from '../lib/pick';
 import {setMoving} from '../lib/transfers';
 import {useBack} from '../lib/useBack';
 import type {OuterCommand} from '../lib/useCommands';
@@ -31,6 +31,7 @@ import {LocationDialog} from './LocationDialog';
 import {MessageList, type Unread} from './MessageList';
 import {DeleteMessageDialog, MessageMenu} from './MessageMenu';
 import {PinnedBar} from './PinnedBar';
+import {ReactionBar, type Spot} from './ReactionRow';
 import {Recorder} from './Recorder';
 import {SendFilesDialog} from './SendFilesDialog';
 import {SettingsPage} from './SettingsPage';
@@ -64,6 +65,7 @@ interface Props {
 type Shown =
   | {kind: 'starred' | 'location'}
   | {kind: 'menu' | 'deleteMessage' | 'react' | 'file' | 'live'; message: Message}
+  | {kind: 'reactions'; message: Message; at: Spot}
   | {kind: 'sendFiles'; files: PickedFile[]};
 
 export function Chat({session, look, openSettings, draftRef, onLookChange, onLock}: Props) {
@@ -429,6 +431,15 @@ export function Chat({session, look, openSettings, draftRef, onLookChange, onLoc
   const cancelTarget = useCallback(() => setTarget(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
   const openMenu = useCallback((message: Message) => setDialog({kind: 'menu', message}), []);
+  const reply = useCallback((message: Message) => setTarget({kind: 'reply', message}), []);
+  const pageRef = useRef<ViewInstance>(null);
+  const openReactions = useCallback((message: Message, button: ViewInstance) => {
+    pageRef.current?.measureInWindow((left, top) =>
+      button.measureInWindow((x, y, width, height) =>
+        setDialog({kind: 'reactions', message, at: {x: x - left + width / 2, y: y - top, height}}),
+      ),
+    );
+  }, []);
   const openLive = useCallback((message: Message) => setDialog({kind: 'live', message}), []);
   /** Run something that changes a message, and show the result. */
   const apply = useCallback((task: Promise<Message>) => task.then(replace, fail), [replace, fail]);
@@ -572,6 +583,10 @@ export function Chat({session, look, openSettings, draftRef, onLookChange, onLoc
       case 'file':
         pick(pickFiles);
         return null;
+      case 'photo':
+      case 'video':
+        pick(() => takeWithCamera(command.name === 'video'));
+        return null;
       case 'voice':
         if (target?.kind === 'edit') cancelTarget();
         stopPlaying();
@@ -589,6 +604,7 @@ export function Chat({session, look, openSettings, draftRef, onLookChange, onLoc
 
   const composer = {
     onSubmit: handleSubmit,
+    userName: session.username,
     peerName: session.peerUsername,
     target,
     onCancelTarget: cancelTarget,
@@ -599,7 +615,15 @@ export function Chat({session, look, openSettings, draftRef, onLookChange, onLoc
     onCommand: runCommand,
   };
   const recorder = recording && (
-    <Recorder userName={session.username} look={look} onSend={sendVoice} onClose={closeRecorder} />
+    <Recorder
+      userName={session.username}
+      peerName={session.peerUsername}
+      target={target}
+      onCancelTarget={cancelTarget}
+      look={look}
+      onSend={sendVoice}
+      onClose={closeRecorder}
+    />
   );
 
   /** The message of a dialog as it is now. */
@@ -607,7 +631,7 @@ export function Chat({session, look, openSettings, draftRef, onLookChange, onLoc
   const content = about && !about.deleted ? parseMessageContent(about.content) : null;
 
   return (
-    <View style={[styles.chat, {backgroundColor: colors.chatBg}]}>
+    <View ref={pageRef} style={[styles.chat, {backgroundColor: colors.chatBg}]}>
       <TopBar
         peer={peer}
         peerName={session.peerUsername}
@@ -656,6 +680,8 @@ export function Chat({session, look, openSettings, draftRef, onLookChange, onLoc
         flashId={flashId}
         onLoadOlder={loadOlder}
         onMenu={openMenu}
+        onReply={reply}
+        onReactions={openReactions}
         onReact={react}
         onJumpToMessage={jumpToMessage}
         onOpenLink={openLink}
@@ -663,7 +689,7 @@ export function Chat({session, look, openSettings, draftRef, onLookChange, onLoc
         onLive={openLive}>
         {terminal
           ? recorder || (
-              <TerminalInput {...composer} userName={session.username} look={look} autoFocus={!settings && !searchOpen} />
+              <TerminalInput {...composer} look={look} autoFocus={!settings && !searchOpen} />
             )
           : null}
       </MessageList>
@@ -700,7 +726,7 @@ export function Chat({session, look, openSettings, draftRef, onLookChange, onLoc
           onClose={closeDialog}
           onReact={emoji => react(about, emoji)}
           onMoreReactions={() => setDialog({kind: 'react', message: about})}
-          onReply={() => setTarget({kind: 'reply', message: about})}
+          onReply={() => reply(about)}
           onCopy={() => copy(parseMessageContent(about.content).body)}
           onEdit={() => setTarget({kind: 'edit', message: about})}
           onPin={() => void apply(api.setPinned(about.id, !about.pinned))}
@@ -716,6 +742,16 @@ export function Chat({session, look, openSettings, draftRef, onLookChange, onLoc
           message={about}
           onDelete={forEveryone => void deleteMessage(about, forEveryone)}
           onClose={closeDialog}
+        />
+      )}
+
+      {dialog?.kind === 'reactions' && about && (
+        <ReactionBar
+          message={about}
+          at={dialog.at}
+          onClose={closeDialog}
+          onReact={emoji => react(about, emoji)}
+          onMore={() => setDialog({kind: 'react', message: about})}
         />
       )}
 

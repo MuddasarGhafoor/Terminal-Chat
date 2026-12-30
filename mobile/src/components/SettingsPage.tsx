@@ -2,7 +2,7 @@
 // them at a time.
 
 import {useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {Pressable, StyleSheet, View} from 'react-native';
 import {
   ArrowLeft,
   ChevronRight,
@@ -14,17 +14,20 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import {versionLine} from '@shared/console';
+import {DEMO_NOTE} from '@shared/demo';
 import type {Look, Message} from '@shared/types';
 
 import {version} from '../../package.json';
+import {inDemo} from '../lib/demo';
 import {useBack} from '../lib/useBack';
 import {useColors} from '../theme/theme';
+import {Scroll} from './Scroll';
 import {SettingsAppearance} from './SettingsAppearance';
 import {SettingsBackup} from './SettingsBackup';
 import {SettingsFiles} from './SettingsFiles';
 import {SettingsGeneral} from './SettingsGeneral';
 import {SettingsPrivacy} from './SettingsPrivacy';
-import {Button, Words} from './ui';
+import {Button, Note, Words} from './ui';
 
 interface Props {
   userName: string;
@@ -77,7 +80,8 @@ export function SettingsPage(props: Props) {
         <Button label="Back to chat" onPress={props.onClose} disabled={busy} />
       </View>
       {/* Each section begins at its top. */}
-      <ScrollView key={section} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <Scroll key={section} fill contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {inDemo() && <Note text={DEMO_NOTE} />}
         {!section && (
           <>
             <View style={[styles.list, {borderColor: colors.line, borderRadius: colors.radius, backgroundColor: colors.bgElevated}]}>
@@ -133,7 +137,7 @@ export function SettingsPage(props: Props) {
             onBusy={setBusy}
           />
         )}
-      </ScrollView>
+      </Scroll>
     </View>
   );
 }

@@ -66,6 +66,10 @@ There are only two kinds of docs:
 
 ## Quick answers
 
+- **"I only want to see what it looks like."** → install the app from the release page and enter
+  `demo`; the top of [README.md](README.md) has the link.
+- **"I want to publish a new version."** → *A release for everyone* in
+  [docs/setup.md](docs/setup.md).
 - **"I just want the two people to be able to chat."** →
   [docs/setup.md](docs/setup.md), top to bottom.
 - **"I only want to run it on my own machine to try it."** → the *Development*

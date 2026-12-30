@@ -71,6 +71,15 @@ between the two apps by `shared/transfers.ts`. Voice messages are recorded in `R
 and played in `VoiceMessage.tsx`. The reply/emoji/link/formatting
 logic (`messageText`) and the words and commands of the terminal (`console`) are
 shared modules, imported via the `@shared` alias, so they are identical to mobile.
+Dropdowns and the calendar are our own: `Dropdown.tsx` is the box that opens, `Select.tsx` and
+`DaySelect.tsx` are what stands in it.
+
+## The demo
+
+`api.ts` exports `backend`, the real one, and `api`, which every screen uses. `startDemo()` in
+`demo.ts` puts the made-up friend from `shared/demo.ts` into `api`, and `endDemo()` puts the real
+one back. So the screens do not know about the demo, and nothing they do in it can reach the
+database, the relay or the other person.
 
 ## How an install knows which user it is
 

@@ -19,7 +19,8 @@ import type {
   StatusEvent,
 } from "./types";
 
-export const api = {
+/** The Rust backend. The screens use `api` below. */
+export const backend = {
   getBootstrap: () => invoke<Bootstrap>("get_bootstrap"),
 
   login: (password: string) => invoke<LoginResult>("login", { password }),
@@ -173,6 +174,9 @@ export const api = {
   closeWindow: () => invoke<void>("close_window"),
 };
 
+/** The backend, or what takes its place while the demo is open (see demo.ts). */
+export const api: typeof backend = { ...backend };
+
 /** The text of a failed command. The backend words these for the user. */
 export function errorText(err: unknown): string {
   return typeof err === "string" ? err : "Something went wrong.";
@@ -191,7 +195,7 @@ export const events = {
   SIGNAL: "tc:signal",
 } as const;
 
-export const on = {
+export const backendEvents = {
   /** The window was closed to the tray, or the panic key was pressed. */
   lock: (cb: () => void): Promise<UnlistenFn> => listen(events.LOCK, () => cb()),
 
@@ -222,3 +226,6 @@ export const on = {
   waiting: (cb: (count: number) => void): Promise<UnlistenFn> =>
     listen<number>(events.WAITING, (e) => cb(e.payload)),
 };
+
+/** Like `api`: what the demo says, while it is open. */
+export const on: typeof backendEvents = { ...backendEvents };

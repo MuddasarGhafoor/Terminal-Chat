@@ -6,6 +6,8 @@ import { sizeText } from "@shared/files";
 import { parseMessageContent } from "@shared/messageText";
 import { api, errorText } from "../api";
 import type { Message } from "../types";
+import { DaySelect } from "./DaySelect";
+import { Select } from "./Select";
 import { SettingsGroup } from "./SettingsGroup";
 
 const PAGE = 500;
@@ -94,24 +96,12 @@ export function ExportChat({ userName, peerName, onBusy, onDone }: ExportChatPro
           <span className="setting__choices">
             {span === "dates" && (
               <>
-                <input type="date" className="setting__select" aria-label="First day" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+                <DaySelect label="First day" value={from} max={to} disabled={busy} onChange={setFrom} />
                 to
-                <input type="date" className="setting__select" aria-label="Last day" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+                <DaySelect label="Last day" value={to} min={from} disabled={busy} onChange={setTo} />
               </>
             )}
-            <select
-              className="setting__select"
-              aria-label="From when"
-              value={span}
-              disabled={busy}
-              onChange={(e) => setSpan(e.target.value as ExportSpan)}
-            >
-              {EXPORT_SPANS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <Select label="From when" value={span} options={EXPORT_SPANS} disabled={busy} onChange={setSpan} />
           </span>
         </div>
         <div className="settings__form settings__form--last">

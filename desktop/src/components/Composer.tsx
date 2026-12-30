@@ -1,7 +1,6 @@
 // Bottom input area: optional reply or edit preview, emoji button, auto-growing
 // multiline textarea, send button. ENTER sends; SHIFT+ENTER inserts a newline.
-// The emoji picker (emoji-mart) inserts at the caret position. The textarea
-// scrolls without a visible scrollbar, like modern chat apps. The format button
+// The emoji picker (emoji-mart) inserts at the caret position. The format button
 // (or Ctrl+B, Ctrl+I, Ctrl+E) puts marks around the selected text. A line that
 // starts with / is a command (see shared/console.ts).
 
@@ -42,7 +41,9 @@ export function Composer(props: BoxProps) {
     el.style.height = "auto";
     const max = hasCode ? Math.max(MAX_HEIGHT, window.innerHeight * MAX_CODE_HEIGHT) : MAX_HEIGHT;
     // The border is not part of the scroll height.
-    el.style.height = `${Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, max)}px`;
+    const height = el.scrollHeight + el.offsetHeight - el.clientHeight;
+    el.style.height = `${Math.min(height, max)}px`;
+    el.style.overflowY = height > max ? "auto" : "hidden";
   }, [text, hasCode]);
 
   // Close the popover on outside click / Escape. Attaching on the next

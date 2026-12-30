@@ -18,10 +18,12 @@ import type {Look} from '@shared/types';
 
 import {errorText, type NewFile} from '../core/api';
 import {MessageError} from '../core/errors';
-import {dayStamp} from '../lib/time';
+import {nameStamp} from '../lib/time';
+import type {ComposeTarget} from '../lib/useComposer';
 import {MAX_SECONDS} from '../lib/voice';
 import {TERMINAL, useColors} from '../theme/theme';
 import {LineStart} from './LineStart';
+import {TargetPreview} from './TargetPreview';
 
 /** Clear for speech, and about 360 KB for each minute. */
 const FORMAT: RecordingOptions = {
@@ -34,8 +36,6 @@ const FORMAT: RecordingOptions = {
   web: {},
 };
 
-const two = (n: number) => String(n).padStart(2, '0');
-const nameAt = (at: Date) => `Voice message ${dayStamp(at)} ${two(at.getHours())}.${two(at.getMinutes())}.m4a`;
 
 /** Nothing that was recorded stays behind in a file that can be read. */
 function forget(uri: string | null | undefined): void {
@@ -48,13 +48,17 @@ function forget(uri: string | null | undefined): void {
 
 interface Props {
   userName: string;
+  peerName: string;
+  /** The message that is answered. */
+  target: ComposeTarget | null;
+  onCancelTarget: () => void;
   look: Look;
   /** Sends the recording; rejects when that failed. */
   onSend: (file: NewFile) => Promise<void>;
   onClose: () => void;
 }
 
-export function Recorder({userName, look, onSend, onClose}: Props) {
+export function Recorder({userName, peerName, target, onCancelTarget, look, onSend, onClose}: Props) {
   const colors = useColors();
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [seconds, setSeconds] = useState(0);
@@ -118,7 +122,7 @@ export function Recorder({userName, look, onSend, onClose}: Props) {
         file.current = recorder.uri;
         if (!recorder.uri) throw new MessageError('Nothing was recorded.');
         const length = Math.max(1, Math.round((Date.now() - startedAt!) / 1000));
-        ready = {uri: recorder.uri, name: nameAt(new Date(startedAt!)), voice: length};
+        ready = {uri: recorder.uri, name: `Voice message ${nameStamp(new Date(startedAt!))}.m4a`, voice: length};
         setKept(ready);
         setStartedAt(null);
       }
@@ -148,6 +152,8 @@ export function Recorder({userName, look, onSend, onClose}: Props) {
   const length = lengthText(kept?.voice ?? Math.floor(seconds));
   const status = busy ? 'Sending…' : startedAt !== null || kept ? length : error ? '' : 'Starting…';
 
+  const preview = <TargetPreview target={target} userName={userName} peerName={peerName} onCancel={onCancelTarget} />;
+
   if (colors.terminal) {
     const font = {color: colors.fg, fontFamily: colors.font, fontSize: 13.5 * colors.scale, lineHeight: 20 * colors.scale};
     const word = (label: string, run: () => void) => (
@@ -158,9 +164,12 @@ export function Recorder({userName, look, onSend, onClose}: Props) {
     return (
       <View style={styles.line}>
         {error && <Text style={[font, {color: colors.danger}]}>{error}</Text>}
+        <Text style={font}>
+          <LineStart name={userName} mine look={look} />
+        </Text>
+        {preview}
         <View style={styles.words}>
           <Text style={font}>
-            <LineStart name={userName} mine look={look} />
             {startedAt !== null && <Text style={{color: TERMINAL.red}}>[recording] </Text>}
             {status}
           </Text>
@@ -175,12 +184,15 @@ export function Recorder({userName, look, onSend, onClose}: Props) {
     <View style={{backgroundColor: colors.bgPanel, borderTopWidth: 1, borderTopColor: colors.border}}>
       {error && <Text style={[styles.error, {color: colors.danger}]}>{error}</Text>}
       <View style={styles.row}>
-        <Pressable style={styles.button} onPress={onClose} accessibilityLabel="Cancel">
-          <Trash2 size={21} color={colors.fgDim} />
-        </Pressable>
-        <View style={styles.status}>
-          {startedAt !== null && <View style={[styles.dot, {backgroundColor: colors.danger}]} />}
-          <Text style={{color: colors.fg, fontSize: 15.5}}>{status}</Text>
+        <View style={[styles.box, {backgroundColor: colors.bgElevated, borderColor: colors.line}]}>
+          {preview}
+          <View style={styles.status}>
+            <Pressable style={styles.button} onPress={onClose} accessibilityLabel="Cancel the recording">
+              <Trash2 size={21} color={colors.fgDim} />
+            </Pressable>
+            {startedAt !== null && <View style={[styles.dot, {backgroundColor: colors.danger}]} />}
+            <Text style={{color: colors.fg, fontSize: 16}}>{status}</Text>
+          </View>
         </View>
         <Pressable
           style={[styles.send, {backgroundColor: colors.accent, opacity: canSend ? 1 : 0.5}]}
@@ -197,10 +209,12 @@ export function Recorder({userName, look, onSend, onClose}: Props) {
 const styles = StyleSheet.create({
   line: {paddingHorizontal: 12, paddingBottom: 24},
   words: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 6},
-  row: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 8, gap: 8},
-  button: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},
-  status: {flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9},
+  // As the message box, see Composer.tsx.
+  row: {flexDirection: 'row', alignItems: 'flex-end', padding: 8, gap: 7},
+  box: {flex: 1, borderWidth: 1, borderRadius: 23, overflow: 'hidden'},
+  status: {flexDirection: 'row', alignItems: 'center', gap: 9, height: 44, paddingHorizontal: 5},
+  button: {width: 38, height: 44, alignItems: 'center', justifyContent: 'center'},
   dot: {width: 10, height: 10, borderRadius: 5},
-  send: {width: 44, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
+  send: {width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center'},
   error: {fontSize: 13, marginHorizontal: 12, marginTop: 8},
 });

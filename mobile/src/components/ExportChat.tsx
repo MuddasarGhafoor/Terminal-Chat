@@ -15,10 +15,10 @@ import {parseMessageContent} from '@shared/messageText';
 import type {Message} from '@shared/types';
 
 import {api, errorText} from '../core/api';
-import {Button, CheckBox, Field, Group, Problem, Row, Select, Words} from './ui';
+import {DaySelect, Select} from './Select';
+import {Button, CheckBox, Field, Group, Problem, Row, Words} from './ui';
 
 const PAGE = 500;
-const DAY = /^\d{4}-\d{1,2}-\d{1,2}$/;
 
 interface Props {
   userName: string;
@@ -50,7 +50,6 @@ export function ExportChat({userName, peerName, onBusy, onDone}: Props) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const badDay = span === 'dates' && [from, to].some(day => day && !DAY.test(day));
 
   useEffect(() => {
     readAll().then(setMessages, err => setError(errorText(err)));
@@ -102,10 +101,10 @@ export function ExportChat({userName, peerName, onBusy, onDone}: Props) {
       <Row stacked label="From when">
         <Select label="From when" value={span} options={EXPORT_SPANS} onChange={setSpan} disabled={busy} />
         {span === 'dates' && (
-          <View style={{width: '100%'}}>
-            <Field placeholder="First day, like 2026-12-01" value={from} onChangeText={setFrom} inputMode="numeric" keyboardType="numbers-and-punctuation" />
-            <Field placeholder="Last day, like 2026-12-31" value={to} onChangeText={setTo} inputMode="numeric" keyboardType="numbers-and-punctuation" />
-          </View>
+          <>
+            <DaySelect label="First day" value={from} max={to} onChange={setFrom} disabled={busy} />
+            <DaySelect label="Last day" value={to} min={from} onChange={setTo} disabled={busy} />
+          </>
         )}
       </Row>
       <View style={{padding: 14}}>
@@ -117,14 +116,14 @@ export function ExportChat({userName, peerName, onBusy, onDone}: Props) {
           folder can read it. To keep a copy only you can open, save a backup instead.
         </Words>
         <Field secret placeholder="Password" value={password} onChangeText={setPassword} editable={!busy} />
-        <Problem text={badDay ? 'Write a day like 2026-12-31.' : error} />
+        <Problem text={error} />
         <View style={{flexDirection: 'row', justifyContent: 'flex-end', gap: 9, marginTop: 16}}>
           <Button label="Cancel" onPress={() => onDone(null)} disabled={busy} />
           <Button
             label={busy ? 'Working…' : 'Export'}
             kind="primary"
             onPress={() => void submit()}
-            disabled={busy || !password || !result?.messages || badDay}
+            disabled={busy || !password || !result?.messages}
           />
         </View>
       </View>

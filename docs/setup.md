@@ -312,27 +312,28 @@ which the relay itself does not do).
 
 1. Make sure `config/relay.config.json` exists (section 3) - the deployed relay
    must use the *same* one your apps were provisioned against.
-2. Create the app (reuse the existing `fly.toml` when asked; pick a globally unique
-   name and set it as `app = "..."` in `fly.toml`; decline any database):
+2. Create the app. Pick a globally unique name that nobody can guess, because it is a part of
+   the relay's address. Write it in place of `NAME` here and below; `fly.toml` has only a
+   placeholder, so that the name does not get into a public repository:
 
    ```bash
-   fly launch --no-deploy
+   fly apps create NAME
    ```
 
 3. Deploy:
 
    ```bash
-   fly deploy --remote-only
+   fly deploy --remote-only --app NAME
    ```
 
 4. Confirm it is up and note the URL:
 
    ```bash
-   fly status
+   fly status --app NAME
    ```
 
    ```bash
-   fly logs
+   fly logs --app NAME
    ```
 
    You should see it listening on `0.0.0.0:8080`. Your relay is now at
@@ -349,7 +350,7 @@ which the relay itself does not do).
    `config/relay.config.json`, and continue to the build in section 7.
 
 > **Updating the live relay later:** change code or `config/relay.config.json`,
-> then `fly deploy --remote-only` again. A redeploy restarts the process and clears
+> then `fly deploy --remote-only --app NAME` again. A redeploy restarts the process and clears
 > the in-RAM queue; clients re-send anything unacknowledged, so no messages are
 > lost. Do **not** add an HTTP health check - the relay is a raw WebSocket server
 > and would be marked unhealthy. More detail in [relay-server.md](relay-server.md).
@@ -403,6 +404,51 @@ because this repository is public. Open the page **Actions** of the repository, 
 run of **Phone app**, and download `terminalchat.apk` at the bottom. After installing it, enter
 `setup` in the app and choose the setup file of the person this phone belongs to.
 
+To build the private phone apps yourself, or to make a release, first make the key they are
+signed with (next section). An app with another signature cannot be installed over this one.
+
+### A release for everyone
+
+Everybody can try the app with the command `demo`, without an account. GitHub builds the Windows
+installer and the phone app for that and puts them on the release page of the repository.
+
+**Once, before the first release**, make the key that signs the phone app:
+
+```bash
+pnpm -C mobile signing-key
+```
+
+It writes `mobile/signing-key.json`, which is never committed. Copy the file to a safe place:
+without it you can never update the installed apps. Then open the repository on GitHub,
+**Settings → Secrets and variables → Actions → New repository secret**, enter the name
+`ANDROID_SIGNING_KEY` and paste the whole content of the file.
+
+**For every release:**
+
+1. Set the new version in all files, commit and push it:
+
+   ```bash
+   pnpm version:set 1.1.0
+   ```
+
+2. Mark this state with a tag of the same number and push the tag:
+
+   ```bash
+   git tag v1.1.0
+   ```
+
+   ```bash
+   git push origin v1.1.0
+   ```
+
+3. The run **Release** on the page **Actions** takes about an hour. After that the page
+   **Releases** has a draft with both files. Only you can see it. Install and try them, add
+   pictures if you like, and press **Publish release**. From then on the apps find it with
+   **Look for updates**.
+
+To see if everything still builds, start **Release** by hand on the page **Actions**. That makes
+no draft; the files are at the bottom of the run.
+
 ---
 
 ## 8. Install on the devices and verify
@@ -433,7 +479,7 @@ That's it - the two people can now message privately across all four devices.
 | Mobile build fails about NDK/CMake or SQLite C++ | Install `ndk;27.1.12297006` and `cmake;3.30.5` via `sdkmanager` (section 2d). |
 | Mobile Gradle can't find the RN plugin | Do not switch mobile off pnpm's `hoisted` linker; re-run `pnpm -C mobile install`. |
 | `adb` can't find a device | Check `adb devices`; enable USB debugging or start an emulator. |
-| The other person always shows **Offline** | Both apps must use the **same** `relayUrl`, and the relay must be running (`fly status` for cloud). |
+| The other person always shows **Offline** | Both apps must use the **same** `relayUrl`, and the relay must be running (`fly status --app NAME` for cloud). |
 | "Authentication failed" from the relay | The deployed `relay.config.json` doesn't match the tokens the apps were built with. Redeploy the relay with the matching config. |
 | App won't connect over `wss://` | The URL must start with `wss://` and have **no** port; `force_https` blocks plain `ws://`. |
 | A red configuration error on the start screen | The app has no valid config. For a built app, rebuild it (section 7); for dev, check `TERMINALCHAT_CONFIG_DIR` / run `pnpm setup:demo`. |

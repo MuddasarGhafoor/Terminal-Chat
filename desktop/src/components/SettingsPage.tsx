@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { DatabaseBackup, Files, Palette, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { useEscape } from "../hooks/useEscape";
+import { DEMO_NOTE } from "@shared/demo";
+import { inDemo } from "../demo";
 import type { Look, Message, PanicKey } from "../types";
 import { SettingsAppearance } from "./SettingsAppearance";
 import { SettingsBackup } from "./SettingsBackup";
@@ -86,6 +88,7 @@ export function SettingsPage(props: SettingsPageProps) {
         </nav>
         {/* Each section begins at its top. */}
         <div className="settings__page" role="tabpanel" key={section}>
+          {inDemo() && <div className="settings__note">{DEMO_NOTE}</div>}
           {section === "general" && (
             <SettingsGeneral
               notificationsEnabled={props.notificationsEnabled}

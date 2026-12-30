@@ -15,6 +15,8 @@ export interface Bootstrap {
   appVersion: string;
   /** Begin with made-up console output instead of the start screen. */
   decoyTerminal: boolean;
+  /** The account came with the installer, which was made for one person. */
+  builtIn: boolean;
 }
 
 export interface LoginResult {

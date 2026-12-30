@@ -6,6 +6,7 @@ import { AGES, filesOf, KIND_NAMES, removable, sizeText, spaceUsed, type FileKin
 import { api, errorText, on } from "../api";
 import { formatDateSeparator } from "@shared/format";
 import type { Clock, Message } from "../types";
+import { Select } from "./Select";
 import { SettingsGroup } from "./SettingsGroup";
 
 interface SettingsFilesProps {
@@ -18,12 +19,21 @@ interface SettingsFilesProps {
 
 const PAGE = 50;
 const KINDS = Object.keys(KIND_NAMES) as FileKind[];
+const KIND_CHOICES: [FileKind | "all", string][] = [
+  ["all", "All kinds"],
+  ...KINDS.map((kind): [FileKind, string] => [kind, KIND_NAMES[kind]]),
+];
+type Order = "time" | "size";
+const ORDERS: [Order, string][] = [
+  ["time", "Newest first"],
+  ["size", "Biggest first"],
+];
 const countText = (count: number) => (count === 1 ? "1 file" : `${count} files`);
 
 export function SettingsFiles({ peerName, clock, onShow, onJump }: SettingsFilesProps) {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [kind, setKind] = useState<FileKind | "all">("all");
-  const [biggest, setBiggest] = useState(false);
+  const [order, setOrder] = useState<Order>("time");
   const [shown, setShown] = useState(PAGE);
   const [cleanKind, setCleanKind] = useState<FileKind | "all">("all");
   const [age, setAge] = useState(30);
@@ -45,8 +55,8 @@ export function SettingsFiles({ peerName, clock, onShow, onJump }: SettingsFiles
   const space = useMemo(() => spaceUsed(files), [files]);
   const listed = useMemo(() => {
     const list = kind === "all" ? files : files.filter((file) => file.kind === kind);
-    return biggest ? [...list].sort((a, b) => b.size - a.size) : list;
-  }, [files, kind, biggest]);
+    return order === "size" ? [...list].sort((a, b) => b.size - a.size) : list;
+  }, [files, kind, order]);
   const old = useMemo(() => {
     const before = Date.now() - age * 86_400_000;
     return files.filter(
@@ -83,22 +93,6 @@ export function SettingsFiles({ peerName, clock, onShow, onJump }: SettingsFiles
       </button>
     );
 
-  const kindChoice = (value: FileKind | "all", change: (value: FileKind | "all") => void, label: string) => (
-    <select
-      className="setting__select"
-      aria-label={label}
-      value={value}
-      onChange={(e) => change(e.target.value as FileKind | "all")}
-    >
-      <option value="all">All kinds</option>
-      {KINDS.map((name) => (
-        <option key={name} value={name}>
-          {KIND_NAMES[name]}
-        </option>
-      ))}
-    </select>
-  );
-
   return (
     <>
       {result && <div className="settings__note">{result}</div>}
@@ -134,19 +128,8 @@ export function SettingsFiles({ peerName, clock, onShow, onJump }: SettingsFiles
         <div className="setting">
           <span>Which ones</span>
           <span className="setting__choices">
-            {kindChoice(cleanKind, setCleanKind, "Kinds to remove")}
-            <select
-              className="setting__select"
-              aria-label="Age of the files to remove"
-              value={age}
-              onChange={(e) => setAge(Number(e.target.value))}
-            >
-              {AGES.map(([days, label]) => (
-                <option key={days} value={days}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <Select label="Kinds to remove" value={cleanKind} options={KIND_CHOICES} onChange={setCleanKind} />
+            <Select label="Age of the files to remove" value={age} options={AGES} onChange={setAge} />
           </span>
         </div>
         <div className="setting">
@@ -160,23 +143,16 @@ export function SettingsFiles({ peerName, clock, onShow, onJump }: SettingsFiles
         <div className="setting">
           <span>Show</span>
           <span className="setting__choices">
-            {kindChoice(
-              kind,
-              (next) => {
+            <Select
+              label="Kinds to show"
+              value={kind}
+              options={KIND_CHOICES}
+              onChange={(next) => {
                 setKind(next);
                 setShown(PAGE);
-              },
-              "Kinds to show"
-            )}
-            <select
-              className="setting__select"
-              aria-label="Order"
-              value={biggest ? "size" : "time"}
-              onChange={(e) => setBiggest(e.target.value === "size")}
-            >
-              <option value="time">Newest first</option>
-              <option value="size">Biggest first</option>
-            </select>
+              }}
+            />
+            <Select label="Order" value={order} options={ORDERS} onChange={setOrder} />
           </span>
         </div>
         {messages && !listed.length && (

@@ -66,6 +66,12 @@ export function encodeReply(replyToId: string, body: string): string {
   return `${REPLY_START}${replyToId}${REPLY_SEP}${body}`;
 }
 
+/** Announce a file. The apps put the key into the header as well. */
+export function encodeFile(replyToId: string | null, header: FileInfo, name: string): string {
+  const body = `${FILE_START}${JSON.stringify(header)}${REPLY_SEP}${name}`;
+  return replyToId ? encodeReply(replyToId, body) : body;
+}
+
 /** Split stored content into its reply reference (if any) and visible body. */
 export function parseMessageContent(content: string): ParsedContent {
   let replyToId: string | null = null;

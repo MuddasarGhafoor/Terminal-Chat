@@ -87,6 +87,8 @@ pub struct Bootstrap {
     pub app_version: String,
     /// Begin with made-up console output instead of the start screen.
     pub decoy_terminal: bool,
+    /// The account came with the installer, which was made for one person.
+    pub built_in: bool,
 }
 
 #[derive(Serialize)]
@@ -132,10 +134,12 @@ pub struct DeviceOptions {
 
 #[tauri::command]
 pub fn get_bootstrap(app: AppHandle, state: State<'_, AppState>) -> Bootstrap {
-    let (username, config_error) = match &*state.loaded.lock().expect("state lock") {
-        Some(Ok(loaded)) => (Some(loaded.config.local_user().username.clone()), None),
-        Some(Err(e)) => (None, Some(e.clone())),
-        None => (None, Some("configuration not loaded".to_string())),
+    let (username, config_error, built_in) = match &*state.loaded.lock().expect("state lock") {
+        Some(Ok(loaded)) => {
+            (Some(loaded.config.local_user().username.clone()), None, loaded.is_built_in())
+        }
+        Some(Err(e)) => (None, Some(e.clone()), false),
+        None => (None, Some("configuration not loaded".to_string()), false),
     };
     let configured = username.is_some();
     Bootstrap {
@@ -145,6 +149,7 @@ pub fn get_bootstrap(app: AppHandle, state: State<'_, AppState>) -> Bootstrap {
         username,
         app_version: app.package_info().version.to_string(),
         decoy_terminal: state.device_settings().decoy_terminal,
+        built_in,
     }
 }
 

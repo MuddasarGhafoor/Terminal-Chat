@@ -151,6 +151,19 @@ person who wrote the original message. A star never leaves your device.
   and people, so anyone who gets the folder can read it. The app asks for your password
   before it writes one.
 
+## Demo and updates
+
+- The **demo** has no keys and no connection. It stands in for the whole backend while it is
+  open, so nothing of it is stored or sent, and it needs no password because it shows
+  nothing of your chat.
+- **Looking for updates** is the only time an app talks to GitHub, and only when you press the
+  button. GitHub sees your internet address, as with any web page, but nothing about you or the
+  chat. The app never downloads or installs anything by itself.
+- The **apps on the release page** have no account inside. An app from `pnpm build:all` has one,
+  so give it only to the person it was made for.
+- Android accepts an update only with the same **signature** as the installed app. Whoever has
+  `mobile/signing-key.json` can make one, so keep that file as safe as a password.
+
 ## Good habits
 
 - Use a strong, unique password. There is **no password recovery** by design - the
@@ -171,5 +184,7 @@ person who wrote the original message. A star never leaves your device.
   protect your data at rest; an unlocked, logged-in session on an unattended device
   is readable until the auto-lock locks it. On Windows, locking the computer locks
   the chat too, and the phone locks it after a minute away from the app.
+- A photo you take in the app or send from the phone keeps what the camera wrote into it, which
+  can be the place where it was taken.
 - The phone app keeps a connection open in the background, so your internet provider can see
   that the phone talks to the relay, as with any messenger.

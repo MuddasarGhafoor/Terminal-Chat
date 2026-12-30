@@ -31,6 +31,8 @@ use crate::error::{AppError, AppResult};
 
 pub const APP_CONFIG_FILE: &str = "app.config.json";
 pub const IDENTITY_FILE: &str = "identity.json";
+/// In the resources of an installer that was made for one person.
+const BUNDLED_DIR: &str = "bundled-config";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -81,6 +83,13 @@ pub struct LoadedConfig {
     pub config: AppConfig,
     pub identity: IdentityFile,
     pub dir: PathBuf,
+}
+
+impl LoadedConfig {
+    /// The account came with the installer.
+    pub fn is_built_in(&self) -> bool {
+        self.dir.ends_with(BUNDLED_DIR)
+    }
 }
 
 impl AppConfig {
@@ -178,7 +187,7 @@ fn resolve_config_dir(app: &AppHandle) -> AppResult<PathBuf> {
     // distributed build; absent in a plain `tauri build`, where we fall through
     // to the OS config directory below.
     if let Ok(res_dir) = app.path().resource_dir() {
-        let bundled = res_dir.join("bundled-config");
+        let bundled = res_dir.join(BUNDLED_DIR);
         if bundled.join(APP_CONFIG_FILE).is_file() {
             return Ok(bundled);
         }

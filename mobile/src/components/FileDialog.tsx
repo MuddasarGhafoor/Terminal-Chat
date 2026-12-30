@@ -13,6 +13,7 @@ import type {Clock, Message} from '@shared/types';
 import {api, errorText} from '../core/api';
 import {useFileUri} from '../lib/fileUri';
 import {useFileStatus} from './FileMessage';
+import {useScrollBar} from './Scroll';
 import {Button, Dialog, Problem, Words} from './ui';
 import {VoiceMessage} from './VoiceMessage';
 
@@ -38,13 +39,19 @@ function Picture({uri, file, onError}: {uri: string; file: FileInfo; onError: ()
       />
     </Pressable>
   );
+  const down = useScrollBar();
+  const across = useScrollBar({horizontal: true});
   if (!big) return <View style={styles.middle}>{picture}</View>;
   return (
-    <ScrollView style={{maxHeight: tall * 0.6}} nestedScrollEnabled>
-      <ScrollView horizontal nestedScrollEnabled>
-        {picture}
+    <View>
+      <ScrollView {...down.props} style={{maxHeight: tall * 0.6}} nestedScrollEnabled>
+        <ScrollView {...across.props} horizontal nestedScrollEnabled>
+          {picture}
+        </ScrollView>
       </ScrollView>
-    </ScrollView>
+      {down.bar}
+      {across.bar}
+    </View>
   );
 }
 

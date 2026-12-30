@@ -1,10 +1,11 @@
-// One message: quoted original, text, reactions, time and ticks, as a bubble or as a line
-// of the terminal view, like desktop/src/components/MessageBubble.tsx. Holding it opens
+// One message: quoted original, text, reactions, time and ticks, like
+// desktop/src/components/MessageBubble.tsx. It is a bubble or, in the terminal view, a line
+// with who wrote it, the buttons and the marks, and everything else below. Holding it opens
 // its menu. Memoized, so a new message or tick redraws one message and not the chat.
 
-import React, {memo, useState} from 'react';
-import {Pressable, StyleSheet, Text, View, type TextStyle} from 'react-native';
-import {Pencil, Pin, Star} from 'lucide-react-native';
+import React, {memo, useRef, useState} from 'react';
+import {Pressable, StyleSheet, Text, View, type TextStyle, type ViewInstance} from 'react-native';
+import {ChevronDown, Pencil, Pin, Reply, SmilePlus, Star, type LucideIcon} from 'lucide-react-native';
 import {clockTime} from '@shared/console';
 import {liveUntil, messagePreview, parseLocation} from '@shared/files';
 import type {FileAction} from '@shared/fileStatus';
@@ -20,6 +21,9 @@ import {MessageTicks} from './MessageTicks';
 
 export interface BubbleActions {
   onMenu: (message: Message) => void;
+  onReply: (message: Message) => void;
+  /** Show the reactions to choose from at this button. */
+  onReactions: (message: Message, button: ViewInstance) => void;
   onReact: (message: Message, emoji: string) => void;
   /** Show the quoted original in the chat. */
   onJumpToMessage: (id: string) => void;
@@ -89,11 +93,9 @@ function Spans({spans, query, link, onOpenLink}: {
 
 /** Formatting, links and marked search matches. A block of code and the texts around it
     are shortened on their own, so none is cut in the middle. */
-function Body({body, query, start, style, onOpenLink}: {
+function Body({body, query, style, onOpenLink}: {
   body: string;
   query: string;
-  /** What the line of the terminal view begins with. */
-  start: React.ReactNode;
   style: TextStyle;
   onOpenLink: (url: string) => void;
 }) {
@@ -101,9 +103,8 @@ function Body({body, query, start, style, onOpenLink}: {
   const link = colors.terminal ? colors.tickRead : colors.linkOut;
   const parts: React.ReactNode[] = [];
   let run: TextSpan[] = [];
-  let begin = start;
   const endRun = () => {
-    if (!run.length && !begin) return;
+    if (!run.length) return;
     const spans = run;
     const text = spans.map(span => span.text).join('');
     parts.push(
@@ -112,12 +113,10 @@ function Body({body, query, start, style, onOpenLink}: {
         text={text}
         whole={spans.some(span => typeof highlight(span.text, query) !== 'string')}
         style={style}>
-        {begin}
         <Spans spans={spans} query={query} link={link} onOpenLink={onOpenLink} />
       </LongText>,
     );
     run = [];
-    begin = null;
   };
   for (const span of parseFormatting(body)) {
     if (!span.block) {
@@ -205,6 +204,24 @@ function Reacted({message, peerName, onReact}: {message: Message; peerName: stri
   );
 }
 
+/** A button in the line above a message. */
+function LineButton({label, Icon, onPress}: {label: string; Icon: LucideIcon; onPress: (button: ViewInstance) => void}) {
+  const colors = useColors();
+  const ref = useRef<ViewInstance>(null);
+  return (
+    <Pressable
+      ref={ref}
+      style={({pressed}) => [styles.lineButton, {width: 27 * colors.scale}, pressed && {backgroundColor: colors.border}]}
+      // As high as a finger, and no wider than its column.
+      hitSlop={{top: 8, bottom: 8}}
+      onPress={() => ref.current && onPress(ref.current)}
+      accessibilityRole="button"
+      accessibilityLabel={label}>
+      <Icon size={15 * colors.scale} color={colors.fgDim} />
+    </Pressable>
+  );
+}
+
 export const MessageBubble = memo(function MessageBubble({
   message,
   original,
@@ -215,6 +232,8 @@ export const MessageBubble = memo(function MessageBubble({
   match,
   flash,
   onMenu,
+  onReply,
+  onReactions,
   onReact,
   onJumpToMessage,
   onOpenLink,
@@ -238,13 +257,8 @@ export const MessageBubble = memo(function MessageBubble({
     ? {fontFamily: FONT_MONO, fontSize: 13.5 * scale, lineHeight: 20 * scale, color: colors.fg}
     : {fontSize: 15 * scale, lineHeight: 21 * scale, color: out ? colors.bubbleOutFg : colors.bubbleInFg};
 
-  /** `start` begins the line of the terminal view, unless a quote is there. */
-  const content = (start: React.ReactNode) =>
-    message.deleted ? (
-      <Text style={font}>
-        {start}
-        <Text style={{fontStyle: 'italic', color: colors.fgDim}}>Message deleted</Text>
-      </Text>
+  const content = message.deleted ? (
+      <Text style={[font, {fontStyle: 'italic', color: colors.fgDim}]}>Message deleted</Text>
     ) : file ? (
       <FileMessage
         message={message}
@@ -252,59 +266,64 @@ export const MessageBubble = memo(function MessageBubble({
         name={body}
         label={highlight(body, searchQuery)}
         peerName={peerName}
-        start={start}
         onFile={onFile}
       />
     ) : live !== null ? (
-      <LiveLocation start={start} until={live} clock={look.clock} onOpen={() => onLive(message)} />
+      <LiveLocation until={live} clock={look.clock} onOpen={() => onLive(message)} />
     ) : location ? (
-      <LocationMessage start={start} place={location.place} onOpen={() => onOpenLink(location.url)} />
+      <LocationMessage place={location.place} onOpen={() => onOpenLink(location.url)} />
     ) : big ? (
       <Text style={{fontSize: EMOJI_SIZES[emoji.count] * scale, lineHeight: EMOJI_SIZES[emoji.count] * scale * 1.25}}>
         {body}
       </Text>
     ) : (
-      <Body body={body} query={searchQuery} start={start} style={font} onOpenLink={onOpenLink} />
+      <Body body={body} query={searchQuery} style={font} onOpenLink={onOpenLink} />
     );
 
   const holds = {onLongPress: () => onMenu(message), delayLongPress: 300};
   const marked = flash ? `${colors.accent}4d` : match ? `${colors.accent}26` : undefined;
 
   if (terminal) {
-    const start = <LineStart name={out ? userName : peerName} mine={out} look={look} message={message} />;
-    const marks = shows('marks') && (message.starred || message.pinned || edited);
     const icon = {size: 13 * scale, color: colors.fgDim};
     return (
       <Pressable {...holds} style={[styles.line, marked !== undefined && {backgroundColor: marked}]}>
-        <View style={styles.lineText}>
-          {replyToId && (
-            <Text style={font} numberOfLines={1} onPress={original ? () => onJumpToMessage(replyToId) : undefined}>
-              {start}
-              <Text style={{color: colors.fgDim}}>
-                {'│ '}
-                {original && (
-                  <Text style={{color: authorColor(original, colors)}}>
-                    {original.direction === 'out' ? 'You' : peerName}{' '}
-                  </Text>
-                )}
-                {quoteText(original)}
-              </Text>
-            </Text>
+        <View style={styles.head}>
+          <Text style={[font, styles.name]} numberOfLines={1}>
+            <LineStart name={out ? userName : peerName} mine={out} look={look} message={message} />
+          </Text>
+          {!message.deleted && (
+            <>
+              <LineButton label="Reply" Icon={Reply} onPress={() => onReply(message)} />
+              <LineButton label="React" Icon={SmilePlus} onPress={button => onReactions(message, button)} />
+            </>
           )}
-          {content(replyToId ? null : start)}
-          {hasReactions && <Reacted message={message} peerName={peerName} onReact={onReact} />}
+          <LineButton label="More" Icon={ChevronDown} onPress={() => onMenu(message)} />
+          {/* The marks have a column of their own, with room for all three. */}
+          {shows('marks') && (
+            <View style={[styles.marks, {width: 54 * scale}]}>
+              {message.starred && <Star {...icon} fill={colors.fgDim} accessibilityLabel="Starred" />}
+              {message.pinned && <Pin {...icon} accessibilityLabel="Pinned" />}
+              {edited && <Pencil {...icon} accessibilityLabel="Edited" />}
+            </View>
+          )}
+          <LineEnd look={look} message={message} style={[font, styles.end]} />
         </View>
-        {/* The marks have a column of their own, with room for all three. */}
-        {marks && (
-          <View style={[styles.marks, {width: 54 * scale, height: 20 * scale}]}>
-            {message.starred && <Star {...icon} fill={colors.fgDim} accessibilityLabel="Starred" />}
-            {message.pinned && <Pin {...icon} accessibilityLabel="Pinned" />}
-            {edited && <Pencil {...icon} accessibilityLabel="Edited" />}
-          </View>
+        {replyToId && (
+          <Text
+            style={[font, {color: colors.fgDim}]}
+            numberOfLines={1}
+            onPress={original ? () => onJumpToMessage(replyToId) : undefined}>
+            {'│ '}
+            {original && (
+              <Text style={{color: authorColor(original, colors)}}>
+                {original.direction === 'out' ? 'You' : peerName}{' '}
+              </Text>
+            )}
+            {quoteText(original)}
+          </Text>
         )}
-        <Text style={[font, styles.end]}>
-          <LineEnd look={look} message={message} />
-        </Text>
+        {content}
+        {hasReactions && <Reacted message={message} peerName={peerName} onReact={onReact} />}
       </Pressable>
     );
   }
@@ -342,7 +361,7 @@ export const MessageBubble = memo(function MessageBubble({
             </Text>
           </Pressable>
         )}
-        {content(null)}
+        {content}
         <View style={styles.meta}>
           {marks}
           {shows('time') && <Text style={meta}>{clockTime(message.timestamp, look.clock)}</Text>}
@@ -359,10 +378,12 @@ export const MessageBubble = memo(function MessageBubble({
 });
 
 const styles = StyleSheet.create({
-  line: {flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 1},
-  lineText: {flex: 1},
-  marks: {flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, alignSelf: 'flex-end'},
-  end: {alignSelf: 'flex-end', marginLeft: 6},
+  line: {paddingHorizontal: 12, paddingVertical: 4},
+  head: {flexDirection: 'row', alignItems: 'center'},
+  name: {flex: 1},
+  lineButton: {alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center'},
+  marks: {flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4},
+  end: {marginLeft: 8},
   reacted: {flexDirection: 'row', flexWrap: 'wrap', columnGap: 12},
   row: {paddingHorizontal: 10, paddingVertical: 2},
   rowIn: {alignItems: 'flex-start'},

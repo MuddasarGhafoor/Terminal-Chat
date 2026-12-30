@@ -18,6 +18,7 @@ import {
   waitText,
 } from "@shared/console";
 import { api, errorText } from "../api";
+import { startDemo } from "../demo";
 import { useSetup } from "../hooks/useSetup";
 import type { Bootstrap, LoginResult } from "../types";
 import { DecoyTerminal } from "./DecoyTerminal";
@@ -142,6 +143,9 @@ export function StartScreen({ bootstrap, decoy, onAuthenticated, onAccountReady 
         if (needsSetup) setup.start();
         else if (configError) print("error", configError);
         else void ask(command);
+        break;
+      case "demo":
+        onAuthenticated(startDemo(), "chat");
         break;
       case "setup":
         if (needsSetup) setup.start();

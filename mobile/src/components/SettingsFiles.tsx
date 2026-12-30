@@ -7,7 +7,8 @@ import {formatDateSeparator} from '@shared/format';
 import type {Clock, Message} from '@shared/types';
 
 import {api, errorText, on} from '../core/api';
-import {Button, Group, Note, Row, Select, Words} from './ui';
+import {Select} from './Select';
+import {Button, Group, Note, Row, Words} from './ui';
 
 interface Props {
   peerName: string;

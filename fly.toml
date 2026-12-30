@@ -1,9 +1,9 @@
-# fly.toml app configuration file generated for terminalchat-relay on 2026-07-23T15:12:17+05:00
-#
-# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
-#
+# The relay on Fly.io. What the settings mean: https://fly.io/docs/reference/configuration/
 
-app = 'terminalchat-relay'
+# Put in the name of your own app. It is a part of the address of your relay
+# (wss://NAME.fly.dev), so keep it out of a public repository: leave this line as it is and
+# name the app in each command instead, such as `fly deploy --remote-only --app NAME`.
+app = 'your-relay-name'
 primary_region = 'sin'
 
 [build]

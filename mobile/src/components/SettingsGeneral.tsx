@@ -1,8 +1,11 @@
-// Settings: notifications, starred messages, and staying connected.
+// Settings: notifications, starred messages, staying connected, and new versions.
 
 import {useEffect, useState} from 'react';
 import {AppState} from 'react-native';
+import {DOWNLOAD_PAGE, lookForUpdate, UPDATES_HINT, type UpdateAnswer} from '@shared/updates';
 
+import {version} from '../../package.json';
+import {api} from '../core/api';
 import {askUnlimited, hasBackground, isUnlimited} from '../core/background';
 import {useOptions} from '../lib/useOptions';
 import {Button, Group, Note, Row, SwitchRow} from './ui';
@@ -14,8 +17,15 @@ interface Props {
 }
 
 export function SettingsGeneral({notificationsEnabled, onNotificationsChange, onStarred}: Props) {
-  const {options, error, set} = useOptions();
+  const {options, error, change, set} = useOptions();
   const [unlimited, setUnlimited] = useState(isUnlimited);
+
+  const [update, setUpdate] = useState<UpdateAnswer | 'asking' | null>(null);
+  const found = update === 'asking' ? null : update;
+  const look = async () => {
+    setUpdate('asking');
+    setUpdate(await lookForUpdate(version));
+  };
 
   // The question of Android is a window of its own.
   useEffect(() => {
@@ -56,6 +66,19 @@ export function SettingsGeneral({notificationsEnabled, onNotificationsChange, on
             <Button label="Allow" onPress={askUnlimited} />
           </Row>
         )}
+      </Group>
+      <Group title="Updates">
+        <Row label={`Version ${version}`} hint={found?.text ?? UPDATES_HINT}>
+          {found?.newer ? (
+            <Button label="Download" kind="primary" onPress={() => void change(api.openLink(DOWNLOAD_PAGE))} />
+          ) : (
+            <Button
+              label={update === 'asking' ? 'Looking…' : 'Look'}
+              onPress={() => void look()}
+              disabled={update === 'asking'}
+            />
+          )}
+        </Row>
       </Group>
     </>
   );

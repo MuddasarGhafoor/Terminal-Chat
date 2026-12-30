@@ -4,7 +4,6 @@ import React, {useState} from 'react';
 import {
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -15,10 +14,11 @@ import {
   type TextProps,
   type TextStyle,
 } from 'react-native';
-import {Check, ChevronDown, Eye, EyeOff} from 'lucide-react-native';
+import {Check, Eye, EyeOff} from 'lucide-react-native';
 import {KeyboardAvoidingView} from 'react-native-keyboard-controller';
 
 import {useColors} from '../theme/theme';
+import {Scroll} from './Scroll';
 
 /** Text in the font and colour of the view. */
 export function Words({style, dim, ...rest}: TextProps & {dim?: boolean}) {
@@ -61,6 +61,7 @@ export function Dialog({
   title,
   busy = false,
   scrolls = true,
+  stacked = false,
   onClose,
   buttons,
   children,
@@ -70,6 +71,8 @@ export function Dialog({
   busy?: boolean;
   /** Something inside scrolls by itself otherwise. */
   scrolls?: boolean;
+  /** One button below the other. */
+  stacked?: boolean;
   onClose: () => void;
   buttons?: React.ReactNode;
   children?: React.ReactNode;
@@ -85,13 +88,13 @@ export function Dialog({
           ]}>
           <Words style={styles.title}>{title}</Words>
           {scrolls ? (
-            <ScrollView style={styles.dialogPage} keyboardShouldPersistTaps="handled">
+            <Scroll style={styles.dialogPage} contentContainerStyle={styles.dialogText} keyboardShouldPersistTaps="handled">
               {children}
-            </ScrollView>
+            </Scroll>
           ) : (
             children
           )}
-          {buttons && <View style={styles.buttons}>{buttons}</View>}
+          {buttons && <View style={stacked ? styles.stackedButtons : styles.buttons}>{buttons}</View>}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -249,54 +252,6 @@ export function Choice({
   );
 }
 
-/** One of several choices: a button that opens the list of them. */
-export function Select<T extends string | number>({
-  label,
-  value,
-  options,
-  onChange,
-  disabled = false,
-}: {
-  label: string;
-  value: T;
-  options: ReadonlyArray<readonly [T, string]>;
-  onChange: (value: T) => void;
-  disabled?: boolean;
-}) {
-  const colors = useColors();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Pressable
-        style={[styles.select, {borderColor: colors.line, borderRadius: colors.radius, opacity: disabled ? 0.45 : 1}]}
-        onPress={() => setOpen(true)}
-        disabled={disabled}
-        accessibilityLabel={label}>
-        <Words style={styles.selectText}>{options.find(([option]) => option === value)?.[1] ?? '…'}</Words>
-        <ChevronDown size={16} color={colors.fgDim} />
-      </Pressable>
-      {open && (
-        <Dialog title={label} onClose={() => setOpen(false)} buttons={<Button label="Cancel" onPress={() => setOpen(false)} />}>
-          {options.map(([option, name]) => (
-            <Pressable
-              key={option}
-              style={[styles.option, {borderTopColor: colors.border}]}
-              onPress={() => {
-                setOpen(false);
-                onChange(option);
-              }}
-              accessibilityRole="radio"
-              accessibilityState={{checked: option === value}}>
-              <Words style={option === value && {color: colors.accent}}>{name}</Words>
-              {option === value && <Check size={17} color={colors.accent} />}
-            </Pressable>
-          ))}
-        </Dialog>
-      )}
-    </>
-  );
-}
-
 /** What was done, or what went wrong, above a page of the settings. */
 export function Note({text, bad = false}: {text: string | null; bad?: boolean}) {
   const colors = useColors();
@@ -324,6 +279,7 @@ const styles = StyleSheet.create({
     gap: 9,
     marginTop: 16,
   },
+  stackedButtons: {gap: 10, marginTop: 16},
   overlay: {
     flex: 1,
     alignItems: 'center',
@@ -337,7 +293,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 18,
   },
-  dialogPage: {flexGrow: 0},
+  // The scrollbar is beside the text.
+  dialogPage: {marginRight: -14},
+  dialogText: {paddingRight: 14},
   title: {fontSize: 17, lineHeight: 23, fontWeight: '700', marginBottom: 10},
   problem: {marginTop: 10},
   field: {
@@ -379,23 +337,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
-  },
-  select: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    paddingLeft: 12,
-    paddingRight: 9,
-    paddingVertical: 7,
-  },
-  selectText: {flexShrink: 1},
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    paddingVertical: 13,
   },
   note: {borderWidth: 1, padding: 12, marginBottom: 16},
 });

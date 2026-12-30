@@ -5,6 +5,7 @@ import { Copy, Download, Eye, Pencil, Pin, PinOff, Reply, Star, StarOff, Trash2 
 import { liveUntil } from "@shared/files";
 import type { FileAction } from "@shared/fileStatus";
 import { parseMessageContent } from "@shared/messageText";
+import { beside } from "../lib/beside";
 import type { Message } from "../types";
 import { ReactionRow } from "./ReactionRow";
 
@@ -33,15 +34,6 @@ interface MessageMenuProps {
   onDelete: () => void;
   /** For a message with a file. */
   onFile: (action: FileAction) => void;
-}
-
-const MARGIN = 8;
-
-/** Begin exactly at the mouse. Without room there, end at it instead. */
-function beside(at: number, size: number, room: number, end = at): number {
-  if (at + size + MARGIN <= room) return at;
-  if (end - size >= MARGIN) return end - size;
-  return Math.max(MARGIN, room - size - MARGIN);
 }
 
 export function MessageMenu(props: MessageMenuProps) {

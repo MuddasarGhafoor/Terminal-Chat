@@ -7,6 +7,7 @@ import { api } from "../api";
 import { useDeviceOptions } from "../hooks/useDeviceOptions";
 import type { PanicKey } from "../types";
 import { SecretForm } from "./SecretForm";
+import { Select } from "./Select";
 import { SettingsGroup } from "./SettingsGroup";
 
 interface SettingsPrivacyProps {
@@ -18,8 +19,12 @@ interface SettingsPrivacyProps {
   onBusy: (busy: boolean) => void;
 }
 
-const AUTO_LOCK_CHOICES = [1, 2, 5, 10, 15, 30, 60];
-const PANIC_KEYS: PanicKey[] = ["F6", "F7", "F8", "F9", "Pause"];
+const AUTO_LOCK_CHOICES: [number, string][] = [
+  [0, "Never"],
+  [1, "After 1 minute"],
+  ...[2, 5, 10, 15, 30, 60].map((minutes): [number, string] => [minutes, `After ${minutes} minutes`]),
+];
+const PANIC_KEYS = (["Off", "F6", "F7", "F8", "F9", "Pause"] satisfies PanicKey[]).map((key) => [key, key] as const);
 /** Only Windows tells the app when it is locked. */
 const ON_WINDOWS = navigator.userAgent.includes("Windows");
 /** Linux has no way to keep a window out of screenshots. */
@@ -90,45 +95,32 @@ export function SettingsPrivacy(props: SettingsPrivacyProps) {
       {result && <div className="settings__note">{result}</div>}
       {error && <div className="settings__note is-error">{error}</div>}
       <SettingsGroup title="Locking">
-        <label className="setting">
+        <div className="setting">
           <span>Lock the chat when not used</span>
-          <select
-            className="setting__select"
+          <Select
+            label="Lock the chat when not used"
             value={props.autoLock}
-            onChange={(e) => props.onAutoLockChange(Number(e.target.value))}
-          >
-            <option value={0}>Never</option>
-            {AUTO_LOCK_CHOICES.map((minutes) => (
-              <option key={minutes} value={minutes}>
-                {minutes === 1 ? "After 1 minute" : `After ${minutes} minutes`}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={AUTO_LOCK_CHOICES}
+            onChange={props.onAutoLockChange}
+          />
+        </div>
 
-        <label className="setting">
+        <div className="setting">
           <span>
             Panic key
             <span className="setting__hint">One press locks the chat, also from another program.</span>
           </span>
-          <select
-            className="setting__select"
+          <Select
+            label="Panic key"
             value={options?.panicKey ?? "Off"}
+            options={PANIC_KEYS}
             disabled={!options}
-            onChange={(e) => {
-              const key = e.target.value as PanicKey;
+            onChange={(key) => {
               props.onPanicKeyChange(key);
               void change(api.setPanicKey(key));
             }}
-          >
-            <option value="Off">Off</option>
-            {PANIC_KEYS.map((key) => (
-              <option key={key} value={key}>
-                {key}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
 
         {ON_WINDOWS && (
           <label className="setting">

@@ -11,6 +11,7 @@
     "build:android": "node scripts/gradlew.mjs assembleRelease",
     "bundle:android": "node scripts/gradlew.mjs bundleRelease",
     "clean:android": "node scripts/gradlew.mjs clean",
+    "signing-key": "node scripts/signing-key.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node test/run.mjs",
     "lint": "eslint ."

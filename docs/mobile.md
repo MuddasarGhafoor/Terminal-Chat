@@ -31,6 +31,7 @@ desktop exactly.
 | Files on disk | `files.rs` | `core/files.ts` |
 | PIN | `pin.rs` | `core/unlock.ts`, also for the fingerprint |
 | Backups | `backup.rs`, `auto_backup.rs` | `core/backup.ts`, the same files |
+| Demo without an account | `src/demo.ts` | `lib/demo.ts`, both with the friend from `shared/demo.ts` |
 | Direct connections | WebRTC of the WebView | `lib/webrtc.tsx`, a page nobody sees |
 | Protocol / message logic / transfers | `proto/`, `shared/` | the **same** `shared/` package |
 
@@ -40,7 +41,8 @@ desktop exactly.
 mobile/
 ├── index.ts                    # entry: polyfills, then App
 ├── app.json                    # name, icon, permissions, Expo plugins
-├── plugins/android.js          # what app.json has no setting for
+├── plugins/android.js          # what app.json has no setting for, and the signing key
+├── scripts/signing-key.mjs     # makes that key, once
 ├── modules/terminalchat-background/   # our own native part (Kotlin): stays connected
 ├── test/                       # tests of the core, run on a computer
 └── src/
@@ -54,6 +56,9 @@ mobile/
 
 `android/` is **not** in the repository. Expo makes it from `app.json`, `plugins/` and
 `modules/` before every build, so changes belong there and not into `android/`.
+
+Lists and dropdowns are our own on both clients: `components/Scroll.tsx` draws the scrollbar and
+`components/Select.tsx` the dropdown and the calendar, whose days come from `shared/calendar.ts`.
 
 ## The stack
 
@@ -110,10 +115,12 @@ once every device has it. See [architecture.md](architecture.md).
 | --- | --- |
 | Notifications | after the first login |
 | Microphone | the first voice message |
+| Camera | the first photo or video you take in the app |
 | Location | the first location you send or share |
 | No battery saving | only if you tap the button in Settings |
 
-Pictures and files come from Android's own picker, so the app cannot see your other files.
+Pictures and files come from Android's own picker, so the app cannot see your other files. On
+Android 9 and older the camera also needs the permission to write to the storage.
 
 ## Requirements (summary)
 

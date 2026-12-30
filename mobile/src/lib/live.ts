@@ -3,7 +3,8 @@
 // The message in the chat only says that it is shared, and until when. Whoever opens the
 // map connects directly to the phone that shares, the way files travel
 // (shared/transfers.ts), and gets the positions from there. They never go through the
-// relay, and nobody keeps them: only the newest one is in memory.
+// relay, and nobody keeps them: only the newest one is in memory. All of it goes on while
+// the demo is open.
 
 import {useSyncExternalStore} from 'react';
 import * as Location from 'expo-location';
@@ -12,8 +13,10 @@ import {LIVE_ENDED_TEXT, liveLocationText, liveUntil} from '@shared/files';
 import {Link} from '@shared/transfers';
 import type {Message} from '@shared/types';
 
-import {api, on} from '../core/api';
+import {backend, backendEvents} from '../core/api';
+import {MessageError} from '../core/errors';
 import {loadSharing, saveSharing} from '../core/prefs';
+import {inDemo} from './demo';
 import {allowLocation} from './location';
 
 export interface Position {
@@ -120,11 +123,12 @@ async function look(): Promise<() => void> {
 
 /** Share the position of this phone. Returns the message that says so. */
 export async function startSharing(minutes: number): Promise<Message> {
+  if (inDemo()) throw new MessageError('A live location goes from phone to phone, so it is not part of the demo.');
   await allowLocation();
   stopLooking ??= await look();
   let message: Message;
   try {
-    message = await api.sendMessage(liveLocationText(minutes));
+    message = await backend.sendMessage(liveLocationText(minutes));
   } catch (err) {
     setShares(new Map(shares));
     throw err;
@@ -150,11 +154,11 @@ export const endShares = () => setShares(new Map());
 /** Stop sharing before the time is over. */
 export async function stopSharing(id: string): Promise<Message> {
   endShare(id);
-  return api.editMessage(id, LIVE_ENDED_TEXT);
+  return backend.editMessage(id, LIVE_ENDED_TEXT);
 }
 
 // It can also be stopped or deleted on another device.
-on.updated(message => {
+backendEvents.updated(message => {
   if ((liveUntil(message) ?? 0) <= Date.now()) endShare(message.id);
 });
 
@@ -162,8 +166,8 @@ on.updated(message => {
 export async function endLeftOver(): Promise<void> {
   const ids = (await loadSharing()).filter(id => !shares.has(id));
   if (!ids.length) return;
-  for (const message of await api.getMessages(ids)) {
-    if ((liveUntil(message) ?? 0) > Date.now()) await api.editMessage(message.id, LIVE_ENDED_TEXT);
+  for (const message of await backend.getMessages(ids)) {
+    if ((liveUntil(message) ?? 0) > Date.now()) await backend.editMessage(message.id, LIVE_ENDED_TEXT);
   }
   await saveSharing([...shares.keys()]);
 }

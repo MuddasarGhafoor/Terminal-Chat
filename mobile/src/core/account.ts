@@ -12,6 +12,7 @@ import {MessageError} from './errors';
 
 const CONFIG_ITEM = 'account.config';
 const IDENTITY_ITEM = 'account.identity';
+const ITEMS = [CONFIG_ITEM, IDENTITY_ITEM];
 
 const SETUP_FORMAT = 'terminalchat-setup';
 const SETUP_VERSION = 1;
@@ -105,13 +106,24 @@ function check(config: AppConfigFile, identity: IdentityFile): ConfigResult {
   return {loaded: {config, identity, localUser, peerUser}, error: null};
 }
 
+const readSaved = () => Promise.all(ITEMS.map(item => SecureStore.getItemAsync(item)));
+
+/** What was built in is kept as well: the next version of the app may be a public one,
+ *  without an account, and must not lose it. */
+async function keep(files: [unknown, unknown]): Promise<void> {
+  const saved = await readSaved();
+  for (const [i, file] of files.entries()) {
+    const text = JSON.stringify(file);
+    if (text !== saved[i]) await SecureStore.setItemAsync(ITEMS[i], text);
+  }
+}
+
 export async function loadAccount(): Promise<ConfigResult> {
   let files = bundled();
-  if (!files) {
-    const [config, identity] = await Promise.all([
-      SecureStore.getItemAsync(CONFIG_ITEM),
-      SecureStore.getItemAsync(IDENTITY_ITEM),
-    ]);
+  if (files) {
+    await keep(files).catch(() => undefined);
+  } else {
+    const [config, identity] = await readSaved();
     if (!config || !identity) return {loaded: null, error: null};
     files = [JSON.parse(config), JSON.parse(identity)];
   }

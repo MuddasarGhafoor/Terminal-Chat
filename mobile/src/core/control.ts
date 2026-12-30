@@ -3,7 +3,7 @@
 // All of it travels as ordinary encrypted messages. The format is described in
 // desktop/src-tauri/src/control.rs, and must stay identical to it.
 
-import {encodeReply, isControl, parseChange, parseMessageContent, type MessageChange} from '@shared/messageText';
+import {isControl, parseChange, parseMessageContent, type MessageChange} from '@shared/messageText';
 
 const START = String.fromCharCode(0x1d);
 const SEP = String.fromCharCode(0x1f);
@@ -84,11 +84,6 @@ export interface FileHeader {
   width?: number;
   height?: number;
   voice?: number;
-}
-
-export function encodeFile(replyTo: string | null, header: FileHeader, name: string): string {
-  const body = `${FILE_START}${JSON.stringify(header)}${SEP}${name}`;
-  return replyTo ? encodeReply(replyTo, body) : body;
 }
 
 /** The part after a reply header. */

@@ -13,9 +13,10 @@ import type {Look} from '@shared/types';
 
 import {Chat} from './components/Chat';
 import {StartScreen, type Goal} from './components/StartScreen';
-import {api, on, type Bootstrap, type LoginResult} from './core/api';
+import {api, backendEvents, type Bootstrap, type LoginResult} from './core/api';
 import {loadLook, saveLook} from './core/prefs';
 import {applyHiding} from './core/screen';
+import {clearDemo, endDemo, inDemo} from './lib/demo';
 import {endLeftOver} from './lib/live';
 import {isPicking} from './lib/outside';
 import {startTransfers} from './lib/transfers';
@@ -41,6 +42,7 @@ export default function App() {
   const draftRef = useRef('');
 
   useEffect(() => {
+    if (!inDemo()) clearDemo();
     void Promise.all([api.start(), loadLook()]).then(([, saved]) => {
       setLooks(looksFrom(saved));
       setBootstrap(api.bootstrap());
@@ -49,12 +51,16 @@ export default function App() {
   }, []);
 
   const lock = useCallback(() => {
+    if (inDemo()) {
+      endDemo();
+      void loadLook().then(saved => setLooks(looksFrom(saved)));
+    }
     setChat(null);
     // The settings may have changed since.
     setBootstrap(api.bootstrap());
     api.chatLocked();
   }, []);
-  useEffect(() => on.lock(lock), [lock]);
+  useEffect(() => backendEvents.lock(lock), [lock]);
 
   // The other person sees whether the chat is open here.
   useEffect(() => {
@@ -97,6 +103,10 @@ export default function App() {
 
   const handleAuthenticated = useCallback((session: LoginResult, goal: Goal) => {
     setChat({session, goal});
+    if (inDemo()) {
+      setLooks(looksFrom({}));
+      return;
+    }
     startTransfers();
     void endLeftOver().catch(() => undefined);
   }, []);
@@ -105,7 +115,7 @@ export default function App() {
     (next: Look) => {
       const changed = withLook(looks, next);
       setLooks(changed);
-      void saveLook(looksToSave(changed));
+      if (!inDemo()) void saveLook(looksToSave(changed));
     },
     [looks],
   );

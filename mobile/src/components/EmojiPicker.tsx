@@ -5,6 +5,7 @@ import {FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
 
 import {EMOJI_CATEGORIES, searchEmojis} from '../lib/emojiData';
 import {useColors} from '../theme/theme';
+import {useScrollBar} from './Scroll';
 import {Button, Dialog, Field, Words} from './ui';
 
 const COLUMNS = 7;
@@ -13,6 +14,7 @@ export function EmojiPicker({onPick}: {onPick: (emoji: string) => void}) {
   const colors = useColors();
   const [group, setGroup] = useState(EMOJI_CATEGORIES[0].id);
   const [query, setQuery] = useState('');
+  const {props, bar} = useScrollBar();
   const searching = query.trim() !== '';
   const emojis = useMemo(
     () => (searching ? searchEmojis(query) : EMOJI_CATEGORIES.find(({id}) => id === group)!.emojis),
@@ -35,12 +37,13 @@ export function EmojiPicker({onPick}: {onPick: (emoji: string) => void}) {
           ))}
         </View>
       )}
-      <FlatList
+      <View style={styles.grid}>
+        <FlatList
+        {...props}
         data={emojis}
         keyExtractor={(item, index) => `${item.char}-${index}`}
         numColumns={COLUMNS}
         keyboardShouldPersistTaps="handled"
-        style={styles.grid}
         initialNumToRender={8}
         ListEmptyComponent={<Words dim>No emoji found.</Words>}
         renderItem={({item}) => (
@@ -49,6 +52,8 @@ export function EmojiPicker({onPick}: {onPick: (emoji: string) => void}) {
           </Pressable>
         )}
       />
+      {bar}
+      </View>
     </View>
   );
 }

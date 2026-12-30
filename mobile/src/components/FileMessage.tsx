@@ -33,8 +33,6 @@ interface Props {
   /** The name with marked search matches. */
   label: React.ReactNode;
   peerName: string;
-  /** What the line of the terminal view begins with. */
-  start: React.ReactNode;
   onFile: (message: Message, action: FileAction) => void;
 }
 
@@ -71,7 +69,7 @@ function Buttons({message, actions, onFile}: Pick<Props, 'message' | 'onFile'> &
   );
 }
 
-export function FileMessage({message, file, name, label, peerName, start, onFile}: Props) {
+export function FileMessage({message, file, name, label, peerName, onFile}: Props) {
   const colors = useColors();
   const {terminal, scale} = colors;
   const {text, actions, part} = useFileStatus(message, file, peerName);
@@ -102,7 +100,6 @@ export function FileMessage({message, file, name, label, peerName, start, onFile
     return (
       <View>
         <Text style={line}>
-          {start}
           {voice || (
             <>
               <Text onPress={run('show')} accessibilityRole="button">
@@ -204,11 +201,10 @@ function PlaceCard({title, text, button, onOpen}: {title: string; text?: string 
   );
 }
 
-function PlaceLine({start, word, text, onOpen}: {start: React.ReactNode; word: string; text: string; onOpen?: () => void}) {
+function PlaceLine({word, text, onOpen}: {word: string; text: string; onOpen?: () => void}) {
   const colors = useColors();
   return (
     <Text style={{color: colors.fg, fontFamily: colors.font, fontSize: 13.5 * colors.scale, lineHeight: 20 * colors.scale}}>
-      {start}
       <Text onPress={onOpen} accessibilityRole={onOpen && 'button'}>
         [{word}] <Text style={onOpen && {color: colors.tickRead, textDecorationLine: 'underline'}}>{text}</Text>
       </Text>
@@ -217,26 +213,16 @@ function PlaceLine({start, word, text, onOpen}: {start: React.ReactNode; word: s
 }
 
 /** A location, which opens in a map. */
-export function LocationMessage({start, place, onOpen}: {start: React.ReactNode; place: string; onOpen: () => void}) {
+export function LocationMessage({place, onOpen}: {place: string; onOpen: () => void}) {
   return useColors().terminal ? (
-    <PlaceLine start={start} word="location" text={place} onOpen={onOpen} />
+    <PlaceLine word="location" text={place} onOpen={onOpen} />
   ) : (
     <PlaceCard title="Location" text={place} button="Open map" onOpen={onOpen} />
   );
 }
 
 /** Somebody shares where they are, or did. */
-export function LiveLocation({
-  start,
-  until,
-  clock,
-  onOpen,
-}: {
-  start: React.ReactNode;
-  until: number;
-  clock: Clock;
-  onOpen: () => void;
-}) {
+export function LiveLocation({until, clock, onOpen}: {until: number; clock: Clock; onOpen: () => void}) {
   const {terminal} = useColors();
   // Draw it again when it ends.
   const [now, setNow] = useState(() => Date.now());
@@ -249,7 +235,7 @@ export function LiveLocation({
   const open = until > now ? onOpen : undefined;
   const text = liveText(until, clock, now);
   return terminal ? (
-    <PlaceLine start={start} word="live location" text={text} onOpen={open} />
+    <PlaceLine word="live location" text={text} onOpen={open} />
   ) : (
     <PlaceCard title={`Live location, ${text}`} button={open && 'Show map'} onOpen={open} />
   );

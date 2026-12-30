@@ -1,6 +1,7 @@
 // The chat as a text that anyone can read, with the names for the files that go along.
 // Like the backups it is made on the device; unlike them it is not encrypted.
 
+import { dayOf, parseDay } from "./calendar";
 import { fileKind, lengthText, liveUntil, sizeText, type FileKind } from "./files";
 import { parseMessageContent } from "./messageText";
 import type { Message } from "./types";
@@ -31,12 +32,11 @@ export interface ChatExport {
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
-const day = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 const time = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
 
 /** Put the time in front, and make sure that no two names are the same. */
 function fileName(name: string, at: Date, used: Set<string>): string {
-  const base = `${day(at)} ${time(at).replace(":", ".")} ${name}`;
+  const base = `${dayOf(at)} ${time(at).replace(":", ".")} ${name}`;
   const dot = base.lastIndexOf(".");
   const [stem, ending] = dot > 16 ? [base.slice(0, dot), base.slice(dot)] : [base, ""];
   let free = base;
@@ -61,8 +61,9 @@ export function exportSpan(span: ExportSpan, first: string, last: string): Pick<
   if (span === "all") return { from: null, to: null };
   if (span !== "dates") return { from: Date.now() - SPAN_DAYS[span] * 86_400_000, to: null };
   const start = (text: string, add = 0) => {
-    const [y, m, d] = text.split("-").map(Number);
-    return y && m && d ? new Date(y, m - 1, d + add).getTime() : null;
+    const date = parseDay(text);
+    date?.setDate(date.getDate() + add);
+    return date?.getTime() ?? null;
   };
   // The last day counts as a whole.
   return { from: start(first), to: start(last, 1) };
@@ -88,8 +89,8 @@ export function exportChat(
     const kind: FileKind = file?.voice !== undefined ? "audio" : fileKind(body);
     if (!parts.includes(file && !m.deleted ? kind : "text")) continue;
     const at = new Date(m.timestamp);
-    if (day(at) !== lastDay) {
-      lastDay = day(at);
+    if (dayOf(at) !== lastDay) {
+      lastDay = dayOf(at);
       lines.push("", `---- ${lastDay} ----`);
     }
     const quoted = replyToId ? original(replyToId) : null;
@@ -120,6 +121,6 @@ export function exportChat(
     );
     count++;
   }
-  const head = [`Chat of ${names.me} and ${names.peer}`, `Exported ${day(new Date())} ${time(new Date())}`];
+  const head = [`Chat of ${names.me} and ${names.peer}`, `Exported ${dayOf(new Date())} ${time(new Date())}`];
   return { text: [...head, ...lines, ""].join("\n").replace(/\n/g, "\r\n"), files, messages: count };
 }

@@ -16,13 +16,15 @@ export function clockTime(ms: number, clock: Clock): string {
 
 // ---- Start screen ----------------------------------------------------------
 
-export type StartCommand = "chat" | "settings" | "help" | "version" | "clear" | "exit" | "setup";
+export type StartCommand = "chat" | "settings" | "demo" | "help" | "version" | "clear" | "exit" | "setup";
 
 const START_WORDS: Record<string, StartCommand> = {
   chat: "chat",
   login: "chat",
   open: "chat",
   settings: "settings",
+  demo: "demo",
+  try: "demo",
   help: "help",
   commands: "help",
   "?": "help",
@@ -38,6 +40,7 @@ const START_WORDS: Record<string, StartCommand> = {
 const START_HELP: ReadonlyArray<[string, string]> = [
   ["chat", "open the chat"],
   ["settings", "open the settings"],
+  ["demo", "try the app with a made-up friend"],
   ["help", "show this list"],
   ["version", "show the version"],
   ["clear", "clear the screen"],
@@ -55,7 +58,7 @@ export const startLines = (version: string, needsSetup = false): string[] => [
   "A private chat for two people. End-to-end encrypted.",
   "",
   needsSetup
-    ? 'There is no account yet. To make one, enter "setup".'
+    ? 'To try the app right now, enter "demo". To chat with a real friend, enter "setup".'
     : 'To open the app, enter "chat". For help, enter "help". For settings, enter "settings".',
   "",
 ];
@@ -111,6 +114,8 @@ export type ChatCommand =
   | { name: "starred" }
   | { name: "emoji" }
   | { name: "file" }
+  /** With the camera of a phone. */
+  | { name: "photo" | "video" }
   | { name: "voice" }
   | { name: "location" }
   | { name: "settings" }
@@ -130,6 +135,8 @@ const CHAT_HELP: ReadonlyArray<[string, string]> = [
   ["/starred", "show the starred messages"],
   ["/emoji", "pick an emoji"],
   ["/file", "send files, pictures or videos"],
+  ["/photo", "take a photo"],
+  ["/video", "record a video"],
   ["/voice", "record a voice message"],
   ["/location", "send where you are"],
   ["/alerts on|off", "notifications"],
@@ -139,8 +146,11 @@ const CHAT_HELP: ReadonlyArray<[string, string]> = [
   ["/lock", "lock the chat"],
 ];
 
+/** Only a phone has them. */
+const CAMERA_COMMANDS = ["/photo", "/video"];
+
 export const chatHelp = (touch: boolean) => [
-  ...table(CHAT_HELP, 17),
+  ...table(CHAT_HELP.filter(([use]) => touch || !CAMERA_COMMANDS.includes(use)), 17),
   "",
   touch ? "Hold any message to do these things with it." : "Right-click any message to do these things with it.",
   "Write *bold*, _italic_ and `code`. Links work by themselves.",
@@ -182,6 +192,8 @@ export function parseChat(line: string): { command: ChatCommand } | { error: str
     case "starred":
     case "emoji":
     case "file":
+    case "photo":
+    case "video":
     case "voice":
     case "location":
     case "settings":
@@ -196,6 +208,8 @@ export function parseChat(line: string): { command: ChatCommand } | { error: str
   return { error: `Unknown command: ${line.trim()}. Enter /help for all commands, or type // to send it as text.` };
 }
 
+/** Only a computer has a key for this. */
 export function completeChat(line: string): string {
-  return completeFrom(CHAT_HELP.map(([use]) => use.split(" ")[0]), line);
+  const words = CHAT_HELP.map(([use]) => use.split(" ")[0]);
+  return completeFrom(words.filter((word) => !CAMERA_COMMANDS.includes(word)), line);
 }

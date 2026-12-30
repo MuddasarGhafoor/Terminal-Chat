@@ -8,6 +8,7 @@ import {isPin} from '@shared/console';
 import {
   encodeDelete,
   encodeEdit,
+  encodeFile,
   encodePin,
   encodeReaction,
   isControl,
@@ -21,7 +22,7 @@ import {installAccount, loadAccount, type IdentityFile, type LoadedConfig} from 
 import {passwordFailed, passwordSucceeded, pinSucceeded, pinTried, pinTriesLeft, secondsToWait} from './attempts';
 import {applyBackground} from './background';
 import {backUpNow, backUpWhenDue, deleteAutomatic, openBackup, sealBackup} from './backup';
-import {encodeFile, encodeFileState} from './control';
+import {encodeFileState} from './control';
 import {aeadEncrypt, conversationKey, decryptIdentity, deriveKey32} from './crypto';
 import {MessageStore, type FileRow} from './db';
 import {AuthError, MessageError} from './errors';
@@ -30,7 +31,7 @@ import {canOpen, FileStore, safeName, sealedSize} from './files';
 import {clearNotifications, setUpNotifications} from './notifications';
 import {loadOptions, loadOrCreateDeviceId, saveOptions, type Options} from './prefs';
 import {applyHiding} from './screen';
-import {currentSession, emit, state, type Session} from './state';
+import {currentSession, emit, on as backendEvents, state, type Session} from './state';
 import * as unlock from './unlock';
 import {base64ToBytes, bytesToBase64, utf8ToBytes} from '../lib/encoding';
 import {mimeOf} from '../lib/mime';
@@ -39,7 +40,6 @@ import {chooseFolder, folderName, newFile, writeText} from '../lib/save';
 import {fileStamp} from '../lib/time';
 
 export {errorText} from './errors';
-export {on} from './state';
 
 /** The same as on the desktop (provision/src/lib.rs). */
 const MIN_PASSWORD_CHARS = 10;
@@ -260,7 +260,8 @@ async function begin(): Promise<void> {
 }
 let begun: Promise<void> | null = null;
 
-export const api = {
+/** What the app really does. The screens use `api` below. */
+export const backend = {
   /** Read what is saved and connect. Only the first call does it: the app can lose its
    *  window and get a new one while it goes on. */
   start: (): Promise<void> => (begun ??= begin()),
@@ -702,3 +703,10 @@ export const api = {
     return removed;
   },
 };
+
+/** The same, or what takes its place while the demo is open (see lib/demo.ts). */
+export const api: typeof backend = {...backend};
+
+export {backendEvents};
+/** Like `api`: what the demo says, while it is open. */
+export const on: typeof backendEvents = {...backendEvents};
